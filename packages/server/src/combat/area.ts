@@ -44,4 +44,19 @@ export function explode(
       );
     }
   }
+
+  // Player-owned explosions also damage mobs. Mob attacks (ownerId < 0) do not
+  // friendly-fire other mobs.
+  if (ownerId >= 0) {
+    const mobs = [...world.mobs.values()]
+      .filter((mob) => mob.alive)
+      .sort((a, b) => a.id - b.id);
+    for (const mob of mobs) {
+      const distance = Math.hypot(mob.x - center.x, mob.y - center.y);
+      if (distance > radius + mob.radius + 1e-9) {
+        continue;
+      }
+      world.applyDamageToMob(mob.id, damage, ownerId, 'explosion');
+    }
+  }
 }

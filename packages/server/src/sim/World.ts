@@ -37,6 +37,12 @@ import { stepProjectiles } from '../combat/projectileSystem.js';
 import { runOverloadHooks, runRmbCastHooks } from '../runes/registry.js';
 import { RunePool } from '../match/RunePool.js';
 import {
+  createPveState,
+  handleMobDeath,
+  stepPve,
+  type PveState,
+} from '../pve/PveSystem.js';
+import {
   executeRmbCast,
   isRmbFailure,
   resolveRmbCast,
@@ -48,6 +54,8 @@ import {
   type GroundDropKind,
   type GroundDropSim,
   type HookSim,
+  type MobProjectileSim,
+  type MobSim,
   type PlayerSim,
   type ProjectileSim,
   type PuddleSim,
@@ -118,6 +126,16 @@ export class World {
   readonly fuses = new Map<number, FuseSim>();
   readonly puddles = new Map<number, PuddleSim>();
   readonly ghostCasts: ScheduledGhostCast[] = [];
+  readonly mobs = new Map<number, MobSim>();
+  readonly mobProjectiles = new Map<number, MobProjectileSim>();
+  readonly unsealedSanctums = new Set<number>();
+  readonly pings: Array<{
+    readonly type: string;
+    readonly x: number;
+    readonly y: number;
+    readonly at: number;
+  }> = [];
+  readonly pve: PveState;
 
   tick = 0;
   now = 0;
@@ -129,6 +147,8 @@ export class World {
   private nextDropId = 1;
   private nextFuseId = 1;
   private nextPuddleId = 1;
+  private nextMobId = 1;
+  private nextMobProjectileId = 1;
   private wallsVersion = 0;
   private dynamicCache: {
     readonly version: number;
@@ -139,6 +159,7 @@ export class World {
   constructor(options: WorldOptions = {}) {
     this.mapData = options.mapData ?? STARTER_MAP;
     this.rng = options.rng ?? new SeededRng(options.seed ?? 0x51c0ffee);
+    this.pve = createPveState(this);
   }
 
   addPlayer(sessionId: string, spawn?: Vec2): PlayerSim {
@@ -214,6 +235,52 @@ export class World {
     const id = this.nextHookId;
     this.nextHookId += 1;
     return id;
+  }
+
+  allocateMobId(): number {
+    const id = this.nextMobId;
+    this.nextMobId += 1;
+    return id;
+  }
+
+  allocateMobProjectileId(): number {
+    const id = this.nextMobProjectileId;
+    this.nextMobProjectileId += 1;
+    return id;
+  }
+
+  /** Applies player/other damage to a mob; returns HP actually removed. */
+  applyDamageToMob(
+    mobId: number,
+    amount: number,
+    sourceId?: number,
+    _kind: string = 'direct',
+  ): number {
+    const mob = this.mobs.get(mobId);
+    if (mob === undefined || !mob.alive || amount <= 0) {
+      return 0;
+    }
+    const before = mob.hp;
+    mob.hp = roundGameValue(Math.max(0, before - amount));
+    if (mob.hp <= 0) {
+      mob.hp = 0;
+      mob.alive = false;
+      mob.targetId = null;
+      mob.state = 'idle';
+      mob.telegraphUntil = null;
+      mob.telegraphKind = null;
+      handleMobDeath(this, mob, sourceId);
+    }
+    return roundGameValue(before - mob.hp);
+  }
+
+  explodeMobAttack(attack: {
+    readonly x: number;
+    readonly y: number;
+    readonly radius: number;
+    readonly damage: number;
+  }): void {
+    explode(this, -1, { x: attack.x, y: attack.y }, attack.radius, attack.damage);
   }
 
   setLmbSpell(playerId: number, spellId: LmbSpellId): void {
@@ -423,6 +490,9 @@ export class World {
     const orderedPlayers = [...this.players.values()]
       .filter((player) => player.alive)
       .sort((a, b) => a.id - b.id);
+    const orderedMobs = [...this.mobs.values()]
+      .filter((mob) => mob.alive)
+      .sort((a, b) => a.id - b.id);
 
     for (const puddle of orderedPuddles) {
       while (
@@ -447,6 +517,19 @@ export class World {
           }
           applied.add(stackKey);
           this.applyDamage(target.id, puddle.damage, puddle.ownerId, 'hazard');
+        }
+        for (const mob of orderedMobs) {
+          if (!mob.alive) continue;
+          const distance = Math.hypot(mob.x - puddle.x, mob.y - puddle.y);
+          if (distance > puddle.radius + mob.radius + TIME_EPSILON) {
+            continue;
+          }
+          const stackKey = `${puddle.ownerId}:mob:${mob.id}`;
+          if (applied.has(stackKey)) {
+            continue;
+          }
+          applied.add(stackKey);
+          this.applyDamageToMob(mob.id, puddle.damage, puddle.ownerId, 'hazard');
         }
       }
     }
@@ -827,8 +910,7 @@ export class World {
     stepHooks(this);
     stepProjectiles(this);
     this.tickPuddles();
-
-    // 5. Mobs arrive in M8.
+    stepPve(this);
 
     // 6. Consequences (respawns; deaths/drops/win checks join in later milestones).
     for (const id of orderedIds) {

@@ -69,6 +69,55 @@ export interface ScheduledGhostCast {
   readonly directions: readonly Vec2[];
 }
 
+export type MobKind = 'wisp' | 'warden' | 'archon';
+export type MobState = 'idle' | 'chase' | 'telegraph' | 'leashing';
+
+export type MobTelegraphKind =
+  | 'wisp-bolt'
+  | 'warden-slam'
+  | 'archon-nova';
+
+export interface MobSim {
+  readonly id: number;
+  readonly kind: MobKind;
+  x: number;
+  y: number;
+  readonly homeX: number;
+  readonly homeY: number;
+  hp: number;
+  readonly maxHp: number;
+  readonly radius: number;
+  readonly moveSpeed: number;
+  readonly aggroRadius: number;
+  readonly leashRadius: number;
+  alive: boolean;
+  state: MobState;
+  targetId: number | null;
+  nextAttackAt: number;
+  attackIndex: number;
+  telegraphUntil: number | null;
+  telegraphKind: MobTelegraphKind | null;
+  telegraphDirX: number;
+  telegraphDirY: number;
+  readonly campId: string | null;
+  readonly sanctumIndex: number | null;
+  readonly spawnIndex: number;
+}
+
+export interface MobProjectileSim {
+  readonly id: number;
+  readonly ownerMobId: number;
+  x: number;
+  y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly radius: number;
+  readonly damage: number;
+  readonly maxRange: number;
+  distanceTraveled: number;
+  alive: boolean;
+}
+
 export interface CastSnapshot {
   readonly spellId: LmbSpellId;
   readonly ownerId: number;

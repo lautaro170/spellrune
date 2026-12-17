@@ -10,7 +10,7 @@ import { LocalPredictor } from '../packages/client/src/net/prediction.js';
 import type { PlayerSim } from '../packages/server/src/sim/entities.js';
 import { World } from '../packages/server/src/sim/World.js';
 
-const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [] };
+const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [], camps: [], sanctums: [] };
 
 function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
   return {

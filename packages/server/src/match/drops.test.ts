@@ -10,7 +10,7 @@ import {
 } from '@spellrune/shared';
 import { World } from '../sim/World.js';
 
-const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [] };
+const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [], camps: [], sanctums: [] };
 
 function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
   return {

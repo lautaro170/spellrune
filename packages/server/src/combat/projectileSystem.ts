@@ -48,6 +48,7 @@ interface ProjectileEvent {
   readonly distanceAtEvent: number;
   readonly normal?: Vec2;
   readonly targetId?: number;
+  readonly targetKind?: 'player' | 'mob';
   readonly otherProjectileId?: number;
   readonly otherVersion?: number;
 }
@@ -244,6 +245,16 @@ export function stepProjectiles(world: World): void {
         if (event.targetId === undefined) {
           break;
         }
+        if (event.targetKind === 'mob') {
+          const mob = world.mobs.get(event.targetId);
+          if (mob === undefined || !mob.alive) {
+            break;
+          }
+          moveProjectileTo(projectile, event.point, event.distanceAtEvent);
+          terminateProjectile(projectile);
+          applyProjectileHitToMob(world, projectile, mob.id, event.point);
+          break;
+        }
         const target = world.players.get(event.targetId);
         if (
           target === undefined ||
@@ -347,6 +358,27 @@ function applyProjectileHit(
     );
   }
 
+  if (
+    projectile.snapshot.expiryAoeRadius > 0 &&
+    projectile.snapshot.expiryAoeDamage > 0
+  ) {
+    explode(
+      world,
+      projectile.ownerId,
+      point,
+      projectile.snapshot.expiryAoeRadius,
+      projectile.snapshot.expiryAoeDamage,
+    );
+  }
+}
+
+function applyProjectileHitToMob(
+  world: World,
+  projectile: ProjectileSim,
+  mobId: number,
+  point: Vec2,
+): void {
+  world.applyDamageToMob(mobId, projectile.damage, projectile.ownerId, 'direct');
   if (
     projectile.snapshot.expiryAoeRadius > 0 &&
     projectile.snapshot.expiryAoeDamage > 0
@@ -564,12 +596,39 @@ function scheduleSegment(
           kind: 'entity',
           time: startTime + hit.t * sweepTime,
           priority: PRIORITY_PROJECTILE_ENTITY,
-          eventId: `entity:${target.id}`,
+          eventId: `entity:player:${target.id}`,
           projectileId: projectile.id,
           version,
           point: hit.point,
           distanceAtEvent: startDistance + hit.t * sweepDistance,
           targetId: target.id,
+          targetKind: 'player',
+        });
+      }
+    }
+
+    const orderedMobs = [...world.mobs.values()]
+      .filter((mob) => mob.alive)
+      .sort((a, b) => a.id - b.id);
+    for (const mob of orderedMobs) {
+      const hit = segmentCircleFirstHit(
+        from,
+        to,
+        { x: mob.x, y: mob.y },
+        mob.radius + projectile.radius,
+      );
+      if (hit !== null) {
+        queue.push({
+          kind: 'entity',
+          time: startTime + hit.t * sweepTime,
+          priority: PRIORITY_PROJECTILE_ENTITY,
+          eventId: `entity:mob:${mob.id}`,
+          projectileId: projectile.id,
+          version,
+          point: hit.point,
+          distanceAtEvent: startDistance + hit.t * sweepDistance,
+          targetId: mob.id,
+          targetKind: 'mob',
         });
       }
     }

@@ -12,7 +12,7 @@ import { SeededRng } from './rng.js';
 import { World } from './World.js';
 import type { PlayerSim } from './entities.js';
 
-const EMPTY_MAP: MapData = { ...STARTER_MAP, colliders: [] };
+const EMPTY_MAP: MapData = { ...STARTER_MAP, colliders: [], camps: [], sanctums: [] };
 
 function input(
   seq: number,
