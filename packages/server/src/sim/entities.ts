@@ -1,13 +1,43 @@
 import {
   BASE_STATS,
+  type ConvexCollider,
   type InputFrame,
   type LmbSpellId,
+  type RmbSpellId,
   type RuneId,
   type StoneId,
   type Vec2,
 } from '@spellrune/shared';
 
 export const KNOCKBACK_DURATION_SEC = 0.12;
+
+export interface RunicWallSim {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly center: Vec2;
+  readonly rotation: number;
+  readonly thickness: number;
+  readonly expiresAt: number;
+  readonly collider: ConvexCollider;
+}
+
+export interface HookSim {
+  readonly id: number;
+  readonly ownerId: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  readonly radius: number;
+  distanceTraveled: number;
+  alive: boolean;
+}
+
+export interface RecallAnchor {
+  readonly x: number;
+  readonly y: number;
+  readonly expiresAt: number;
+}
 
 export interface CastSnapshot {
   readonly spellId: LmbSpellId;
@@ -88,6 +118,13 @@ export interface PlayerSim {
   overtimeDeaths: number;
   lmbSpellId: LmbSpellId;
   lmbReadyAt: number;
+  rmbSpellId: RmbSpellId;
+  rmbReadyAt: number;
+  recallAnchor: RecallAnchor | null;
+  counterUntil: number;
+  counterInvulnerableUntil: number;
+  pullSourceId: number | null;
+  pullTimeLeft: number;
   knockbackX: number;
   knockbackY: number;
   knockbackTimeLeft: number;
@@ -147,6 +184,13 @@ export function createPlayerSim(
     overtimeDeaths: 0,
     lmbSpellId: 'arcane-bolt',
     lmbReadyAt: 0,
+    rmbSpellId: 'runic-wall',
+    rmbReadyAt: 0,
+    recallAnchor: null,
+    counterUntil: 0,
+    counterInvulnerableUntil: 0,
+    pullSourceId: null,
+    pullTimeLeft: 0,
     knockbackX: 0,
     knockbackY: 0,
     knockbackTimeLeft: 0,

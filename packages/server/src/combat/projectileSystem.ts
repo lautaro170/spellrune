@@ -198,7 +198,7 @@ export function stepProjectiles(world: World): void {
         if (
           target === undefined ||
           !target.alive ||
-          world.now < target.protectedUntil - TIME_EPSILON
+          world.isImmune(target)
         ) {
           // Stale entity event: the projectile still has its other candidates.
           break;
@@ -232,7 +232,7 @@ function applyProjectileHit(
     Math.hypot(projectile.vx, projectile.vy) > TIME_EPSILON
       ? normalize({ x: projectile.vx, y: projectile.vy })
       : { x: 0, y: 0 };
-  world.applyDamage(targetId, projectile.damage, projectile.ownerId);
+  world.applyDamage(targetId, projectile.damage, projectile.ownerId, 'direct');
 
   if (projectile.snapshot.knockback > 0 && target.alive) {
     world.applyKnockback(
@@ -364,6 +364,30 @@ function scheduleSegment(
       }
     }
 
+    const orderedWalls = [...world.runicWalls.values()].sort(
+      (a, b) => a.id - b.id,
+    );
+    for (const wall of orderedWalls) {
+      const inflated = offsetConvexOutward(
+        wall.collider.vertices,
+        projectile.radius,
+      );
+      const hit = segmentConvexFirstHit(from, to, inflated);
+      if (hit !== null) {
+        queue.push({
+          kind: 'wall',
+          time: startTime + hit.t * sweepTime,
+          priority: PRIORITY_PROJECTILE_WALL,
+          eventId: `wall:${wall.collider.id}`,
+          projectileId: projectile.id,
+          version,
+          point: hit.point,
+          distanceAtEvent: startDistance + hit.t * sweepDistance,
+          normal: hit.normal,
+        });
+      }
+    }
+
     const boundaryHit = segmentExitConvex(
       from,
       to,
@@ -391,7 +415,7 @@ function scheduleSegment(
       if (
         target.id === projectile.ownerId ||
         !target.alive ||
-        world.now < target.protectedUntil - TIME_EPSILON
+        world.isImmune(target)
       ) {
         continue;
       }

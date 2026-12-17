@@ -1,5 +1,6 @@
 import {
   BASE_STATS,
+  COMBAT,
   INPUT_HELD,
   INPUT_PRESSED,
   MATCH_STANDARD_PHASE_SEC,
@@ -9,19 +10,29 @@ import {
   fromAngle,
   isOpenFloor,
   moveCircle,
+  type ConvexCollider,
   type InputFrame,
   type LmbSpellId,
   type MapData,
+  type RmbSpellId,
   type StoneId,
   type Vec2,
 } from '@spellrune/shared';
-import { tryCastLmb } from '../combat/cast.js';
+import { explode, tryCastLmb } from '../combat/cast.js';
+import { stepHooks } from '../combat/hookSystem.js';
 import { stepProjectiles } from '../combat/projectileSystem.js';
+import {
+  executeRmbCast,
+  isRmbFailure,
+  resolveRmbCast,
+} from '../combat/rmb.js';
 import {
   KNOCKBACK_DURATION_SEC,
   createPlayerSim,
+  type HookSim,
   type PlayerSim,
   type ProjectileSim,
+  type RunicWallSim,
 } from './entities.js';
 import { SeededRng } from './rng.js';
 import { clamp, recomputeStats, roundGameValue } from './stats.js';
@@ -79,6 +90,8 @@ export class World {
   readonly rng: SeededRng;
   readonly players = new Map<number, PlayerSim>();
   readonly projectiles = new Map<number, ProjectileSim>();
+  readonly runicWalls = new Map<number, RunicWallSim>();
+  readonly hooks = new Map<number, HookSim>();
   readonly kills = new Map<number, number>();
 
   tick = 0;
@@ -86,6 +99,13 @@ export class World {
 
   private nextPlayerId = 1;
   private nextProjectileId = 1;
+  private nextWallId = 1;
+  private nextHookId = 1;
+  private wallsVersion = 0;
+  private dynamicCache: {
+    readonly version: number;
+    readonly colliders: readonly ConvexCollider[];
+  } | null = null;
   private readonly spawnLastUsedAt = new Map<string, number>();
 
   constructor(options: WorldOptions = {}) {
@@ -106,9 +126,19 @@ export class World {
       };
     const desired = spawn ?? fallbackSpawn;
     const radius = BASE_STATS.radius;
-    const safeSpawn = isOpenFloor(this.mapData, desired, radius)
+    const safeSpawn = isOpenFloor(
+      this.mapData,
+      desired,
+      radius,
+      this.dynamicColliders(),
+    )
       ? desired
-      : (findNearestOpenFloor(this.mapData, desired, radius) ?? desired);
+      : (findNearestOpenFloor(
+          this.mapData,
+          desired,
+          radius,
+          this.dynamicColliders(),
+        ) ?? desired);
 
     const player = createPlayerSim(id, sessionId, safeSpawn);
     player.lastProcessedSeq = -1;
@@ -141,8 +171,70 @@ export class World {
     return id;
   }
 
+  allocateWallId(): number {
+    const id = this.nextWallId;
+    this.nextWallId += 1;
+    this.wallsVersion += 1;
+    return id;
+  }
+
+  allocateHookId(): number {
+    const id = this.nextHookId;
+    this.nextHookId += 1;
+    return id;
+  }
+
   setLmbSpell(playerId: number, spellId: LmbSpellId): void {
     this.mustGetPlayer(playerId).lmbSpellId = spellId;
+  }
+
+  setRmbSpell(playerId: number, spellId: RmbSpellId): void {
+    this.mustGetPlayer(playerId).rmbSpellId = spellId;
+  }
+
+  dynamicColliders(): readonly ConvexCollider[] {
+    if (
+      this.dynamicCache === null ||
+      this.dynamicCache.version !== this.wallsVersion
+    ) {
+      this.dynamicCache = {
+        version: this.wallsVersion,
+        colliders: [...this.runicWalls.values()]
+          .sort((a, b) => a.id - b.id)
+          .map((wall) => wall.collider),
+      };
+    }
+    return this.dynamicCache.colliders;
+  }
+
+  isImmune(player: PlayerSim): boolean {
+    return (
+      this.now < player.protectedUntil - TIME_EPSILON ||
+      this.now < player.counterInvulnerableUntil - TIME_EPSILON
+    );
+  }
+
+  /**
+   * If the player has an open Counter absorb window, consume it, grant the
+   * invulnerability window, and fire the Counter blast. Returns false when no
+   * absorb window is open.
+   */
+  triggerCounterIfActive(player: PlayerSim): boolean {
+    if (!player.alive || this.now + TIME_EPSILON >= player.counterUntil) {
+      return false;
+    }
+    player.counterUntil = 0;
+    player.counterInvulnerableUntil =
+      this.now + COMBAT.counterInvulnerabilitySec;
+    explode(
+      this,
+      player.id,
+      { x: player.x, y: player.y },
+      COMBAT.counterBlastRadius,
+      COMBAT.counterBlastDamage,
+      COMBAT.counterBlastKnockback,
+    );
+    return true;
   }
 
   enqueueInput(playerId: number, frame: InputFrame): boolean {
@@ -189,15 +281,26 @@ export class World {
   }
 
   /**
-   * Applies damage unless the target is dead or protected. Returns the amount
-   * actually removed from HP.
+   * Applies damage unless the target is dead, immune, or absorbs the event
+   * with Counter. Returns the amount actually removed from HP.
    */
-  applyDamage(targetId: number, amount: number, sourceId?: number): number {
+  applyDamage(
+    targetId: number,
+    amount: number,
+    sourceId?: number,
+    kind: 'direct' | 'explosion' | 'hazard' = 'direct',
+  ): number {
     const target = this.mustGetPlayer(targetId);
     if (!target.alive || amount <= 0) {
       return 0;
     }
-    if (this.now < target.protectedUntil - TIME_EPSILON) {
+    if (
+      (kind === 'direct' || kind === 'explosion') &&
+      this.triggerCounterIfActive(target)
+    ) {
+      return 0;
+    }
+    if (this.isImmune(target)) {
       return 0;
     }
 
@@ -213,7 +316,7 @@ export class World {
 
   applyKnockback(targetId: number, deltaX: number, deltaY: number): void {
     const target = this.mustGetPlayer(targetId);
-    if (!target.alive || this.now < target.protectedUntil - TIME_EPSILON) {
+    if (!target.alive || this.isImmune(target)) {
       return;
     }
     if (Math.abs(deltaX) <= TIME_EPSILON && Math.abs(deltaY) <= TIME_EPSILON) {
@@ -235,6 +338,7 @@ export class World {
     // 1. Clock and timers.
     this.tick += 1;
     this.now = this.tick * SIM_DT_SEC;
+    this.expireTimedObjects();
 
     const orderedIds = [...this.players.keys()].sort((a, b) => a - b);
 
@@ -249,9 +353,10 @@ export class World {
       }
     }
 
-    // 3. Spatial index rebuild (projectiles query current world state in M3;
-    // the uniform broadphase arrives with the larger entity counts in M8).
-    // 4. Projectile collision events resolved chronologically.
+    // 3. Spatial index rebuild (projectiles query current world state; the
+    // uniform broadphase arrives with the larger entity counts in M8).
+    // 4. Hooks and projectile collision events resolved chronologically.
+    stepHooks(this);
     stepProjectiles(this);
 
     // 5. Hazards and mobs arrive in later milestones.
@@ -266,6 +371,27 @@ export class World {
         this.now + TIME_EPSILON >= player.respawnAt
       ) {
         this.respawnPlayer(player);
+      }
+    }
+  }
+
+  private expireTimedObjects(): void {
+    let wallsChanged = false;
+    for (const [id, wall] of this.runicWalls) {
+      if (this.now + TIME_EPSILON >= wall.expiresAt) {
+        this.runicWalls.delete(id);
+        wallsChanged = true;
+      }
+    }
+    if (wallsChanged) {
+      this.wallsVersion += 1;
+    }
+    for (const player of this.players.values()) {
+      if (
+        player.recallAnchor !== null &&
+        this.now + TIME_EPSILON >= player.recallAnchor.expiresAt
+      ) {
+        player.recallAnchor = null;
       }
     }
   }
@@ -323,6 +449,11 @@ export class World {
     let moveY = 0;
     let wantsDash = false;
     let wantsLmb = false;
+    let wantsRmb = false;
+    let castTarget: Vec2 = {
+      x: player.x + fromAngle(player.aimAngle).x * 100,
+      y: player.y + fromAngle(player.aimAngle).y * 100,
+    };
 
     if (frame !== undefined) {
       player.lastProcessedSeq = frame.seq;
@@ -334,6 +465,7 @@ export class World {
       if (Math.hypot(toAimX, toAimY) > 1e-6) {
         player.aimAngle = Math.atan2(toAimY, toAimX);
       }
+      castTarget = { x: frame.aimX, y: frame.aimY };
 
       wantsDash =
         (frame.pressedMask & INPUT_PRESSED.DASH) !== 0 ||
@@ -341,9 +473,11 @@ export class World {
       wantsLmb =
         (frame.pressedMask & INPUT_PRESSED.LMB) !== 0 ||
         (frame.heldMask & INPUT_HELD.LMB) !== 0;
+      wantsRmb = (frame.pressedMask & INPUT_PRESSED.RMB) !== 0;
     }
 
     this.updateResources(player);
+    const pulled = this.updatePull(player);
     this.updateKnockback(player);
 
     const moveLength = Math.hypot(moveX, moveY);
@@ -354,13 +488,14 @@ export class World {
     }
 
     if (
+      !pulled &&
       wantsDash &&
       !player.overloaded &&
       player.stamina > TIME_EPSILON &&
       this.now + TIME_EPSILON >= player.dashReadyAt
     ) {
       this.performDash(player, direction);
-    } else if (direction !== null) {
+    } else if (!pulled && direction !== null) {
       const delta = {
         x: direction.x * player.stats.moveSpeed * SIM_DT_SEC,
         y: direction.y * player.stats.moveSpeed * SIM_DT_SEC,
@@ -370,6 +505,7 @@ export class World {
         { x: player.x, y: player.y },
         delta,
         player.stats.radius,
+        this.dynamicColliders(),
       );
       player.x = moved.position.x;
       player.y = moved.position.y;
@@ -378,6 +514,63 @@ export class World {
     if (wantsLmb) {
       tryCastLmb(this, player);
     }
+    if (wantsRmb) {
+      const plan = resolveRmbCast(this, player, castTarget);
+      if (!isRmbFailure(plan)) {
+        executeRmbCast(this, plan);
+      }
+    }
+  }
+
+  private updatePull(player: PlayerSim): boolean {
+    if (player.pullSourceId === null) {
+      return false;
+    }
+    const source = this.players.get(player.pullSourceId);
+    if (source === undefined || !source.alive || player.pullTimeLeft <= 0) {
+      player.pullSourceId = null;
+      player.pullTimeLeft = 0;
+      return false;
+    }
+
+    const dx = source.x - player.x;
+    const dy = source.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    const stopDistance = COMBAT.astralHookPullStopDistance;
+    if (distance <= stopDistance + TIME_EPSILON) {
+      player.pullSourceId = null;
+      player.pullTimeLeft = 0;
+      return false;
+    }
+
+    const intended = Math.min(
+      COMBAT.astralHookPullSpeed * SIM_DT_SEC,
+      distance - stopDistance,
+    );
+    const direction = { x: dx / distance, y: dy / distance };
+    const from = { x: player.x, y: player.y };
+    const moved = moveCircle(
+      this.mapData,
+      from,
+      { x: direction.x * intended, y: direction.y * intended },
+      player.stats.radius,
+      this.dynamicColliders(),
+    );
+    player.x = moved.position.x;
+    player.y = moved.position.y;
+    const movedDistance = Math.hypot(
+      player.x - from.x,
+      player.y - from.y,
+    );
+    player.pullTimeLeft -= SIM_DT_SEC;
+    if (
+      player.pullTimeLeft <= TIME_EPSILON ||
+      movedDistance < intended - 1e-4
+    ) {
+      player.pullSourceId = null;
+      player.pullTimeLeft = 0;
+    }
+    return true;
   }
 
   private updateKnockback(player: PlayerSim): void {
@@ -405,6 +598,7 @@ export class World {
       { x: player.x, y: player.y },
       delta,
       player.stats.radius,
+      this.dynamicColliders(),
     );
     player.x = moved.position.x;
     player.y = moved.position.y;
@@ -476,6 +670,7 @@ export class World {
       { x: player.x, y: player.y },
       delta,
       player.stats.radius,
+      this.dynamicColliders(),
     );
     player.x = moved.position.x;
     player.y = moved.position.y;
@@ -507,6 +702,11 @@ export class World {
     player.hp = 0;
     player.stamina = 0;
     player.overloaded = false;
+    player.recallAnchor = null;
+    player.counterUntil = 0;
+    player.counterInvulnerableUntil = 0;
+    player.pullSourceId = null;
+    player.pullTimeLeft = 0;
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;
@@ -571,6 +771,12 @@ export class World {
     player.lastStaminaSpendAt = -Infinity;
     player.dashReadyAt = this.now;
     player.lmbReadyAt = this.now;
+    player.rmbReadyAt = this.now;
+    player.recallAnchor = null;
+    player.counterUntil = 0;
+    player.counterInvulnerableUntil = 0;
+    player.pullSourceId = null;
+    player.pullTimeLeft = 0;
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;
@@ -600,8 +806,16 @@ export class World {
     let bestAnchorId: string | null = null;
     let bestScore = -Infinity;
     let bestLastUsed = -Infinity;
+    const dynamicColliders = this.dynamicColliders();
     for (const anchor of this.mapData.spawnPoints) {
-      if (!isOpenFloor(this.mapData, anchor.position, radius)) {
+      if (
+        !isOpenFloor(
+          this.mapData,
+          anchor.position,
+          radius,
+          dynamicColliders,
+        )
+      ) {
         continue;
       }
       let nearestEnemy = Infinity;
@@ -639,7 +853,9 @@ export class World {
 
     const fallback = this.mapData.spawnPoints[0]?.position ?? { x: 0, y: 0 };
     return {
-      position: findNearestOpenFloor(this.mapData, fallback, radius) ?? fallback,
+      position:
+        findNearestOpenFloor(this.mapData, fallback, radius, dynamicColliders) ??
+        fallback,
       anchorId: null,
     };
   }

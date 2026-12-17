@@ -39,7 +39,7 @@ export const ARENA_CIRCUMRADIUS = Math.round(
 ) * WORLD.tileSize;
 export const ARENA_INRADIUS = ARENA_CIRCUMRADIUS / 2;
 
-export type ColliderKind = 'pillar' | 'sanctum-wall';
+export type ColliderKind = 'pillar' | 'sanctum-wall' | 'runic-wall';
 
 export interface ConvexCollider {
   readonly id: string;

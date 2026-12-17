@@ -48,7 +48,7 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Milestones M0–M4 are implemented and committed (see `git log` and `plan.md`):
+Milestones M0–M5 are implemented and committed (see `git log` and `plan.md`):
 
 - **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
 - **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
@@ -56,4 +56,6 @@ Milestones M0–M4 are implemented and committed (see `git log` and `plan.md`):
 - **M3 combat core:** data-driven LMB cast snapshots, all four primary spells, chronological TOI projectile solver, wall/entity collisions, knockback, explosions, kill credit and Kill Siphon, with headless tests.
 - **M4 online slice:** Colyseus `arena` room stepping the `World` at 30 Hz with StateView AOI, validated input messages, sequence acknowledgment, and a PixiJS client with 30 Hz input, walking/dash prediction + reconciliation, 100 ms tick-stamped interpolation, pooled projectile rendering, and a vitals HUD.
 
-Not implemented yet: utility spells/RMB (M5), runes and unique pool (M6–M7), PvE/map content (M8), full session/Stone lifecycle (M9), and feature-complete client/hardening (M10–M11). Continue with `plan.md`.
+- **M5 utility spells (simulation):** Runic Wall dynamic colliders and expiry, Recall Sigil with relocation safety, Astral Hook pull/grapple and Counter absorb/blast rules, RMB cooldown plans that commit only on valid casts, and chronological hook/projectile collision handling. Client RMB input, wall/utility rendering, and client-side wall prediction remain queued for the client milestone (M10).
+
+Not implemented yet: runes and unique pool (M6–M7), PvE/map content (M8), full session/Stone lifecycle (M9), and feature-complete client/hardening (M10–M11). Continue with `plan.md`.

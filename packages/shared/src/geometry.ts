@@ -452,6 +452,45 @@ export function resolveCircleInsideConvex(
   return { position, collided };
 }
 
+function projectionRange(polygon: readonly Vec2[], axis: Vec2): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const point of polygon) {
+    const value = dot(point, axis);
+    if (value < min) min = value;
+    if (value > max) max = value;
+  }
+  return [min, max];
+}
+
+/**
+ * Separating-axis test for two convex polygons (touching counts as overlap).
+ */
+export function convexPolygonsIntersect(
+  a: readonly Vec2[],
+  b: readonly Vec2[],
+): boolean {
+  if (a.length < 3 || b.length < 3) {
+    return false;
+  }
+  for (const polygon of [a, b]) {
+    for (let i = 0; i < polygon.length; i += 1) {
+      const p1 = polygon[i];
+      const p2 = polygon[(i + 1) % polygon.length];
+      if (p1 === undefined || p2 === undefined) continue;
+      const edge = subtract(p2, p1);
+      const axis = normalize(vec(-edge.y, edge.x));
+      if (lengthSquared(axis) <= EPSILON * EPSILON) continue;
+      const [minA, maxA] = projectionRange(a, axis);
+      const [minB, maxB] = projectionRange(b, axis);
+      if (maxA < minB - EPSILON || maxB < minA - EPSILON) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function makeRegularPolygon(
   center: Vec2,
   radius: number,
