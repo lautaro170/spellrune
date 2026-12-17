@@ -114,9 +114,25 @@ export function ring(aimAngle: number, count: number): Vec2[] {
   return directions;
 }
 
+export function cross(a: Vec2, b: Vec2): number {
+  return a.x * b.y - a.y * b.x;
+}
+
+export interface Aabb {
+  readonly minX: number;
+  readonly minY: number;
+  readonly maxX: number;
+  readonly maxY: number;
+}
+
 export interface SweptHit {
   readonly t: number;
   readonly point: Vec2;
+}
+
+export interface ConvexSweepHit extends SweptHit {
+  /** Outward normal of the surface hit. ZERO when starting inside. */
+  readonly normal: Vec2;
 }
 
 /**
@@ -163,4 +179,318 @@ export function segmentCircleFirstHit(
       y: from.y + delta.y * t,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Convex polygons (CCW in coordinate algebra; y-axis direction does not matter)
+// ---------------------------------------------------------------------------
+
+export function polygonSignedArea(polygon: readonly Vec2[]): number {
+  let twiceArea = 0;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    twiceArea += a.x * b.y - b.x * a.y;
+  }
+  return twiceArea / 2;
+}
+
+export function ensureCcw(polygon: readonly Vec2[]): Vec2[] {
+  return polygonSignedArea(polygon) < 0 ? [...polygon].reverse() : [...polygon];
+}
+
+export function polygonBounds(polygon: readonly Vec2[]): Aabb {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const point of polygon) {
+    if (point.x < minX) minX = point.x;
+    if (point.y < minY) minY = point.y;
+    if (point.x > maxX) maxX = point.x;
+    if (point.y > maxY) maxY = point.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function aabbOverlap(a: Aabb, b: Aabb): boolean {
+  return (
+    a.minX <= b.maxX &&
+    a.maxX >= b.minX &&
+    a.minY <= b.maxY &&
+    a.maxY >= b.minY
+  );
+}
+
+function edgeInwardNormal(a: Vec2, b: Vec2): Vec2 {
+  const edge = subtract(b, a);
+  return normalize(vec(-edge.y, edge.x));
+}
+
+function edgeOutwardNormal(a: Vec2, b: Vec2): Vec2 {
+  const edge = subtract(b, a);
+  return normalize(vec(edge.y, -edge.x));
+}
+
+/**
+ * Point-in-convex test including the boundary. Polygon must be CCW.
+ */
+export function pointInConvex(point: Vec2, polygon: readonly Vec2[]): boolean {
+  if (polygon.length < 3) {
+    return false;
+  }
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    const edge = subtract(b, a);
+    const relative = subtract(point, a);
+    if (cross(edge, relative) < -EPSILON) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function closestPointOnSegment(
+  point: Vec2,
+  a: Vec2,
+  b: Vec2,
+): Vec2 {
+  const edge = subtract(b, a);
+  const lengthSq = lengthSquared(edge);
+  if (lengthSq <= EPSILON) {
+    return a;
+  }
+  const t = clamp(dot(subtract(point, a), edge) / lengthSq, 0, 1);
+  return add(a, scale(edge, t));
+}
+
+/**
+ * First intersection of segment [from, to] with a convex polygon. Uses the
+ * Cyrus-Beck half-plane clipping algorithm. Starting inside returns t = 0
+ * with a ZERO normal.
+ */
+export function segmentConvexFirstHit(
+  from: Vec2,
+  to: Vec2,
+  polygon: readonly Vec2[],
+): ConvexSweepHit | null {
+  if (polygon.length < 3) {
+    return null;
+  }
+
+  const delta = subtract(to, from);
+  let tEnter = 0;
+  let tExit = 1;
+  let entryNormal: Vec2 | null = null;
+
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    const inward = edgeInwardNormal(a, b);
+    const dist0 = dot(subtract(from, a), inward);
+    const denom = dot(delta, inward);
+
+    if (Math.abs(denom) <= EPSILON) {
+      if (dist0 < -EPSILON) {
+        return null;
+      }
+      continue;
+    }
+
+    const t = -dist0 / denom;
+    if (denom < 0) {
+      if (t < tExit) {
+        tExit = t;
+      }
+    } else if (t > tEnter) {
+      tEnter = t;
+      entryNormal = scale(inward, -1);
+    }
+
+    if (tEnter > tExit + EPSILON) {
+      return null;
+    }
+  }
+
+  if (tEnter > 1 + EPSILON || tExit < -EPSILON) {
+    return null;
+  }
+
+  const tHit = clamp(tEnter, 0, 1);
+  return {
+    t: tHit,
+    point: add(from, scale(delta, tHit)),
+    normal: tEnter > EPSILON && entryNormal !== null ? entryNormal : ZERO,
+  };
+}
+
+export function circleIntersectsConvex(
+  center: Vec2,
+  radius: number,
+  polygon: readonly Vec2[],
+): boolean {
+  if (pointInConvex(center, polygon)) {
+    return true;
+  }
+  const radiusSq = radius * radius;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    const closest = closestPointOnSegment(center, a, b);
+    if (lengthSquared(subtract(center, closest)) <= radiusSq + EPSILON) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface CircleCollisionResult {
+  readonly position: Vec2;
+  readonly collided: boolean;
+}
+
+/**
+ * Pushes a circle out of a solid convex polygon by the shortest path.
+ */
+export function resolveCircleConvex(
+  center: Vec2,
+  radius: number,
+  polygon: readonly Vec2[],
+): CircleCollisionResult {
+  if (polygon.length < 3) {
+    return { position: center, collided: false };
+  }
+
+  const inside = pointInConvex(center, polygon);
+  let closest = center;
+  let minDistanceSq = Infinity;
+  let closestOutward = ZERO;
+
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    const candidate = closestPointOnSegment(center, a, b);
+    const distanceSq = lengthSquared(subtract(center, candidate));
+    if (distanceSq < minDistanceSq) {
+      minDistanceSq = distanceSq;
+      closest = candidate;
+      closestOutward = edgeOutwardNormal(a, b);
+    }
+  }
+
+  if (inside) {
+    return {
+      position: add(closest, scale(closestOutward, radius + 1e-6)),
+      collided: true,
+    };
+  }
+
+  if (minDistanceSq >= radius * radius - 1e-9) {
+    return { position: center, collided: false };
+  }
+
+  const fromClosest = subtract(center, closest);
+  const normal =
+    lengthSquared(fromClosest) > EPSILON * EPSILON
+      ? normalize(fromClosest)
+      : closestOutward;
+  return {
+    position: add(closest, scale(normal, radius + 1e-6)),
+    collided: true,
+  };
+}
+
+/**
+ * Keeps a circle inside a convex boundary, offset inward by the circle radius.
+ */
+export function resolveCircleInsideConvex(
+  center: Vec2,
+  radius: number,
+  boundary: readonly Vec2[],
+): CircleCollisionResult {
+  let position = center;
+  let collided = false;
+  for (let pass = 0; pass < 64; pass += 1) {
+    let changed = false;
+    for (let i = 0; i < boundary.length; i += 1) {
+      const a = boundary[i];
+      const b = boundary[(i + 1) % boundary.length];
+      if (a === undefined || b === undefined) {
+        continue;
+      }
+      const inward = edgeInwardNormal(a, b);
+      const signedDistance = dot(subtract(position, a), inward);
+      if (signedDistance < radius - EPSILON) {
+        position = add(
+          position,
+          scale(inward, radius - signedDistance + 1e-7),
+        );
+        changed = true;
+        collided = true;
+      }
+    }
+    if (!changed) {
+      break;
+    }
+  }
+  return { position, collided };
+}
+
+export function makeRegularPolygon(
+  center: Vec2,
+  radius: number,
+  sides: number,
+  rotation = 0,
+): Vec2[] {
+  if (!Number.isInteger(sides) || sides < 3) {
+    throw new RangeError('polygon needs at least 3 sides');
+  }
+  const vertices: Vec2[] = [];
+  for (let i = 0; i < sides; i += 1) {
+    vertices.push(
+      add(center, fromAngle(rotation + (TAU * i) / sides, radius)),
+    );
+  }
+  return ensureCcw(vertices);
+}
+
+export function makeObbVertices(
+  center: Vec2,
+  halfWidth: number,
+  halfHeight: number,
+  rotation = 0,
+): Vec2[] {
+  const local: readonly Vec2[] = [
+    vec(-halfWidth, -halfHeight),
+    vec(halfWidth, -halfHeight),
+    vec(halfWidth, halfHeight),
+    vec(-halfWidth, halfHeight),
+  ];
+  return ensureCcw(
+    local.map((corner) => add(center, rotate(corner, rotation))),
+  );
+}
+
+export function rotatePointAround(
+  point: Vec2,
+  pivot: Vec2,
+  angle: number,
+): Vec2 {
+  return add(pivot, rotate(subtract(point, pivot), angle));
 }

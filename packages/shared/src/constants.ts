@@ -39,6 +39,8 @@ export const BASE_STATS = {
   overtimeRespawnStepSec: 5,
   respawnCapSec: 60,
   respawnProtectionSec: 2,
+  respawnReuseWindowSec: 20,
+  respawnReusePenalty: 300,
 } as const;
 
 export const VITALITY_SPARK = {
