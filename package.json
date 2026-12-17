@@ -1,0 +1,34 @@
+{
+  "name": "spellrune",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @spellrune/shared && npm run build -w @spellrune/server && npm run build -w @spellrune/client",
+    "typecheck": "npm run build -w @spellrune/shared && npm run typecheck -w @spellrune/server && npm run typecheck -w @spellrune/client",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "dev": "npm run build -w @spellrune/shared && concurrently -k -n server,client -c blue,magenta \"npm run dev -w @spellrune/server\" \"npm run dev -w @spellrune/client\"",
+    "dev:server": "npm run dev -w @spellrune/server",
+    "dev:client": "npm run dev -w @spellrune/client",
+    "clean": "node scripts/clean.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "concurrently": "^10.1.0",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

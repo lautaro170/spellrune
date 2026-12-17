@@ -1,0 +1,125 @@
+import type { LmbSpellId, RmbSpellId, Vec2 } from './types.js';
+
+export interface LmbSpellConfig {
+  readonly id: LmbSpellId;
+  readonly name: string;
+  readonly formation: 'fan' | 'ring';
+  readonly baseCount: number;
+  readonly spreadRadians: number;
+  readonly damage: number;
+  readonly speed: number;
+  readonly radius: number;
+  readonly maxRange: number;
+  readonly cooldownSec: number;
+  readonly staminaCost: number;
+  readonly knockback: number;
+  readonly expiryAoeRadius: number;
+  readonly expiryAoeDamage: number;
+  readonly detonatesAtMaxRange: boolean;
+}
+
+export const LMB_SPELLS = {
+  'arcane-bolt': {
+    id: 'arcane-bolt',
+    name: 'Arcane Bolt',
+    formation: 'fan',
+    baseCount: 1,
+    spreadRadians: 0,
+    damage: 18,
+    speed: 720,
+    radius: 10,
+    maxRange: 700,
+    cooldownSec: 0.35,
+    staminaCost: 8,
+    knockback: 60,
+    expiryAoeRadius: 0,
+    expiryAoeDamage: 0,
+    detonatesAtMaxRange: false,
+  },
+  'cinder-bomb': {
+    id: 'cinder-bomb',
+    name: 'Cinder Bomb',
+    formation: 'fan',
+    baseCount: 1,
+    spreadRadians: 0,
+    damage: 22,
+    speed: 480,
+    radius: 14,
+    maxRange: 560,
+    cooldownSec: 0.9,
+    staminaCost: 20,
+    knockback: 90,
+    expiryAoeRadius: 120,
+    expiryAoeDamage: 30,
+    detonatesAtMaxRange: true,
+  },
+  'flame-wave': {
+    id: 'flame-wave',
+    name: 'Flame Wave',
+    formation: 'fan',
+    baseCount: 1,
+    spreadRadians: 0,
+    damage: 12,
+    speed: 800,
+    radius: 28,
+    maxRange: 320,
+    cooldownSec: 0.28,
+    staminaCost: 6,
+    knockback: 40,
+    expiryAoeRadius: 0,
+    expiryAoeDamage: 0,
+    detonatesAtMaxRange: false,
+  },
+  'star-dust': {
+    id: 'star-dust',
+    name: 'Star Dust',
+    formation: 'ring',
+    baseCount: 6,
+    spreadRadians: Math.PI * 2,
+    damage: 7,
+    speed: 620,
+    radius: 8,
+    maxRange: 300,
+    cooldownSec: 0.7,
+    staminaCost: 18,
+    knockback: 25,
+    expiryAoeRadius: 0,
+    expiryAoeDamage: 0,
+    detonatesAtMaxRange: false,
+  },
+} as const satisfies Record<LmbSpellId, LmbSpellConfig>;
+
+export interface RmbSpellConfig {
+  readonly id: RmbSpellId;
+  readonly name: string;
+  readonly cooldownSec: number;
+}
+
+export const RMB_SPELLS = {
+  'runic-wall': {
+    id: 'runic-wall',
+    name: 'Runic Wall',
+    cooldownSec: 12,
+  },
+  'recall-sigil': {
+    id: 'recall-sigil',
+    name: 'Recall Sigil',
+    cooldownSec: 10,
+  },
+  'astral-hook': {
+    id: 'astral-hook',
+    name: 'Astral Hook',
+    cooldownSec: 9,
+  },
+  counter: {
+    id: 'counter',
+    name: 'Counter',
+    cooldownSec: 8,
+  },
+} as const satisfies Record<RmbSpellId, RmbSpellConfig>;
+
+export interface CastFrame {
+  readonly origin: Vec2;
+  readonly baseAngle: number;
+  readonly scale: number;
+}
