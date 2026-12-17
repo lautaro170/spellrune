@@ -16,10 +16,23 @@
         <p class="eyebrow">Spellrune</p>
         <h1>Philosopher's Stone Arena</h1>
       </div>
-      <p id="status" class="status">Project scaffold · sprint 0</p>
+      <p id="status" class="status">Connecting…</p>
     </header>
+    <section class="hud hud--vitals" aria-label="Player vitals">
+      <div class="vital">
+        <span class="vital__label">HP</span>
+        <div class="bar"><div id="hp-fill" class="bar__fill bar__fill--hp"></div></div>
+        <span id="hp-text" class="vital__value">—</span>
+      </div>
+      <div class="vital">
+        <span class="vital__label">Stamina</span>
+        <div class="bar"><div id="stamina-fill" class="bar__fill bar__fill--stamina"></div></div>
+        <span id="stamina-text" class="vital__value">—</span>
+      </div>
+      <p id="spell-label" class="spell-label">Waiting for spawn</p>
+    </section>
     <footer class="hud hud--bottom">
-      <p>Authoritative Colyseus server · PixiJS WebGL client · shared deterministic core</p>
+      <p>WASD move · Mouse aim · LMB cast · Space dash</p>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

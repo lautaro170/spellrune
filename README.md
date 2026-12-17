@@ -29,6 +29,7 @@ Other commands:
 | `npm run clean` | Remove build and coverage output |
 | `npm run dev:server` | Run only the Colyseus server in watch mode |
 | `npm run dev:client` | Run only the Vite client |
+| `npm run smoke:m4` | With the server running, run the online two-client smoke harness |
 
 ## Workspace layout
 
@@ -47,13 +48,12 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Sprint 0 scaffold (plan M0/M1 setup in progress):
+Milestones M0–M4 are implemented and committed (see `git log` and `plan.md`):
 
-- npm workspace, strict TypeScript, Vitest, ESLint, and production builds are configured.
-- `shared` has baseline tuning constants, the 22-rune catalog, four LMB and four RMB spell definitions, protocol input validation, convex/swept geometry primitives, and the validated triangular starter map.
-- `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` contain the M0 rules, tuning baseline, and architecture decisions.
-- The deterministic simulation core (M2) covers seeded RNG, fixed-step `World`, derived stats, movement/dash, stamina/Overload, OOC regeneration, death/respawn scaling, safe spawn selection, and respawn protection, with headless Vitest coverage.
-- The server boots a Colyseus `arena` room with a minimal 30 Hz clock projection and a validated input-message boundary.
-- The client boots a PixiJS canvas showing the triangular arena scaffold and HUD shell.
+- **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
+- **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
+- **M2 simulation core:** seeded RNG, fixed-step `World`, stats recomputation, movement/dash, stamina/Overload, OOC regeneration, respawn scaling, safe spawn selection, respawn protection.
+- **M3 combat core:** data-driven LMB cast snapshots, all four primary spells, chronological TOI projectile solver, wall/entity collisions, knockback, explosions, kill credit and Kill Siphon, with headless tests.
+- **M4 online slice:** Colyseus `arena` room stepping the `World` at 30 Hz with StateView AOI, validated input messages, sequence acknowledgment, and a PixiJS client with 30 Hz input, walking/dash prediction + reconciliation, 100 ms tick-stamped interpolation, pooled projectile rendering, and a vitals HUD.
 
-Not implemented yet: the deterministic `World`, gameplay simulation, Colyseus client networking, rendering of entities, and content milestones M1 onward. Continue with `plan.md`.
+Not implemented yet: utility spells/RMB (M5), runes and unique pool (M6–M7), PvE/map content (M8), full session/Stone lifecycle (M9), and feature-complete client/hardening (M10–M11). Continue with `plan.md`.

@@ -18,6 +18,7 @@
     "dev": "npm run build -w @spellrune/shared && concurrently -k -n server,client -c blue,magenta \"npm run dev -w @spellrune/server\" \"npm run dev -w @spellrune/client\"",
     "dev:server": "npm run dev -w @spellrune/server",
     "dev:client": "npm run dev -w @spellrune/client",
+    "smoke:m4": "node scripts/smoke-m4.mjs",
     "clean": "node scripts/clean.mjs"
   },
   "devDependencies": {

@@ -60,6 +60,12 @@ export const WORLD = {
   groundDropDespawnSec: 45,
 } as const;
 
+export const BASE_AOI_RADIUS =
+  Math.hypot(
+    WORLD.designViewportWidth / 2,
+    WORLD.designViewportHeight / 2,
+  ) + WORLD.spatialHashCellSize;
+
 export const PVE = {
   wispPackSize: 3,
   wispCampRespawnSec: 45,

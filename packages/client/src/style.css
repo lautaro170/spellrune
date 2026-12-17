@@ -52,6 +52,22 @@ body {
   background: linear-gradient(to top, rgba(7, 11, 20, 0.95), transparent);
 }
 
+.hud--vitals {
+  bottom: 42px;
+  left: 50%;
+  right: auto;
+  width: min(520px, calc(100vw - 32px));
+  transform: translateX(-50%);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 12px 16px;
+  border: 1px solid rgba(83, 214, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(8, 15, 28, 0.78);
+  backdrop-filter: blur(6px);
+}
+
 .eyebrow {
   margin: 0 0 2px;
   color: #53d6ff;
@@ -77,4 +93,64 @@ h1 {
   font-size: 12px;
   white-space: nowrap;
   background: rgba(8, 18, 32, 0.6);
+}
+
+.vital {
+  display: grid;
+  grid-template-columns: 64px 1fr 84px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.vital__label {
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.vital__value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #cbd5e1;
+}
+
+.bar {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.18);
+}
+
+.bar__fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  transition: width 80ms linear;
+}
+
+.bar__fill--hp {
+  background: linear-gradient(to right, #16a34a, #4ade80);
+}
+
+.bar__fill--hp.bar__fill--low {
+  background: linear-gradient(to right, #b91c1c, #f87171);
+}
+
+.bar__fill--stamina {
+  background: linear-gradient(to right, #0284c7, #38bdf8);
+}
+
+.bar__fill--stamina.bar__fill--overload {
+  background: linear-gradient(to right, #b45309, #fbbf24);
+}
+
+.spell-label {
+  margin: 0;
+  color: #9fe6ff;
+  font-size: 12px;
+  text-align: center;
+  letter-spacing: 0.04em;
 }

@@ -97,10 +97,13 @@ export class World {
     const id = this.nextPlayerId;
     this.nextPlayerId += 1;
 
-    const fallbackSpawn = this.mapData.spawnPoints[0]?.position ?? {
-      x: 0,
-      y: 0,
-    };
+    const fallbackSpawn =
+      this.mapData.spawnPoints[
+        (id - 1) % Math.max(1, this.mapData.spawnPoints.length)
+      ]?.position ?? {
+        x: 0,
+        y: 0,
+      };
     const desired = spawn ?? fallbackSpawn;
     const radius = BASE_STATS.radius;
     const safeSpawn = isOpenFloor(this.mapData, desired, radius)
@@ -119,6 +122,17 @@ export class World {
       throw new Error(`Unknown player ${playerId}`);
     }
     return player;
+  }
+
+  removePlayer(playerId: number): void {
+    this.players.delete(playerId);
+    this.kills.delete(playerId);
+    for (const [projectileId, projectile] of this.projectiles) {
+      if (projectile.ownerId === playerId) {
+        projectile.alive = false;
+        this.projectiles.delete(projectileId);
+      }
+    }
   }
 
   allocateProjectileId(): number {
