@@ -470,6 +470,103 @@ export function makeRegularPolygon(
   return ensureCcw(vertices);
 }
 
+/**
+ * Offsets a CCW convex polygon outward by margin using shifted edge lines.
+ * Corners stay sharp (an edge-accurate approximation of Minkowski inflation).
+ */
+export function offsetConvexOutward(
+  polygon: readonly Vec2[],
+  margin: number,
+): Vec2[] {
+  if (margin === 0) {
+    return [...polygon];
+  }
+  const count = polygon.length;
+  if (count < 3) {
+    return [...polygon];
+  }
+  const shifted: Vec2[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const prev = polygon[(i - 1 + count) % count];
+    const current = polygon[i];
+    const next = polygon[(i + 1) % count];
+    if (prev === undefined || current === undefined || next === undefined) {
+      continue;
+    }
+    const prevShift = add(
+      prev,
+      scale(edgeOutwardNormal(prev, current), margin),
+    );
+    const currentShift = add(
+      current,
+      scale(edgeOutwardNormal(prev, current), margin),
+    );
+    const nextShift = add(
+      current,
+      scale(edgeOutwardNormal(current, next), margin),
+    );
+    const prevDirection = subtract(current, prev);
+    const nextDirection = subtract(next, current);
+    const denominator = cross(prevDirection, nextDirection);
+    if (Math.abs(denominator) <= EPSILON) {
+      shifted.push(currentShift);
+      continue;
+    }
+    const t =
+      cross(subtract(nextShift, prevShift), nextDirection) / denominator;
+    shifted.push(add(prevShift, scale(prevDirection, t)));
+  }
+  return shifted;
+}
+
+/**
+ * First time a segment starting inside a convex polygon reaches the boundary
+ * offset inward by margin. Used for projectile radius vs the arena boundary.
+ */
+export function segmentExitConvex(
+  from: Vec2,
+  to: Vec2,
+  polygon: readonly Vec2[],
+  margin = 0,
+): ConvexSweepHit | null {
+  if (polygon.length < 3 || !pointInConvex(from, polygon)) {
+    return null;
+  }
+  const delta = subtract(to, from);
+  let bestT = Infinity;
+  let bestNormal: Vec2 | null = null;
+
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) {
+      continue;
+    }
+    const inward = edgeInwardNormal(a, b);
+    const denom = dot(delta, inward);
+    if (denom >= -EPSILON) {
+      continue;
+    }
+    const dist0 = dot(subtract(from, a), inward);
+    const rawT = (dist0 - margin) / -denom;
+    const t = Math.max(0, rawT);
+    if (t <= 1 + EPSILON && t < bestT) {
+      bestT = t;
+      bestNormal = scale(inward, -1);
+    }
+  }
+
+  if (bestNormal === null || bestT > 1 + EPSILON) {
+    return null;
+  }
+  const clampedT = clamp(bestT, 0, 1);
+  return {
+    t: clampedT,
+    point: add(from, scale(delta, clampedT)),
+    normal: bestNormal,
+  };
+}
+
 export function makeObbVertices(
   center: Vec2,
   halfWidth: number,

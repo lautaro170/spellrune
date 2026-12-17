@@ -1,10 +1,50 @@
 import {
   BASE_STATS,
   type InputFrame,
+  type LmbSpellId,
   type RuneId,
   type StoneId,
   type Vec2,
 } from '@spellrune/shared';
+
+export const KNOCKBACK_DURATION_SEC = 0.12;
+
+export interface CastSnapshot {
+  readonly spellId: LmbSpellId;
+  readonly ownerId: number;
+  readonly damage: number;
+  readonly speed: number;
+  readonly radius: number;
+  readonly maxRange: number;
+  readonly knockback: number;
+  readonly expiryAoeRadius: number;
+  readonly expiryAoeDamage: number;
+  readonly detonatesAtMaxRange: boolean;
+  readonly castOrigin: Vec2;
+  readonly spatialOrigin: Vec2;
+  readonly isGhost: boolean;
+  readonly spellEater: boolean;
+  readonly boomerang: boolean;
+  readonly ricochetMaxBounces: number;
+}
+
+export interface ProjectileSim {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly snapshot: CastSnapshot;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  damage: number;
+  radius: number;
+  distanceTraveled: number;
+  bouncesUsed: number;
+  bouncesLeft: number;
+  alive: boolean;
+  /** Incremented whenever the active collision segment changes. */
+  version: number;
+}
 
 export interface PlayerStats {
   maxHp: number;
@@ -46,6 +86,11 @@ export interface PlayerSim {
   respawnAt: number | null;
   protectedUntil: number;
   overtimeDeaths: number;
+  lmbSpellId: LmbSpellId;
+  lmbReadyAt: number;
+  knockbackX: number;
+  knockbackY: number;
+  knockbackTimeLeft: number;
   inputQueue: InputFrame[];
   lastQueuedSeq: number;
   lastProcessedSeq: number;
@@ -100,6 +145,11 @@ export function createPlayerSim(
     respawnAt: null,
     protectedUntil: 0,
     overtimeDeaths: 0,
+    lmbSpellId: 'arcane-bolt',
+    lmbReadyAt: 0,
+    knockbackX: 0,
+    knockbackY: 0,
+    knockbackTimeLeft: 0,
     inputQueue: [],
     lastQueuedSeq: -1,
     lastProcessedSeq: -1,

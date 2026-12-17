@@ -3,11 +3,13 @@ import {
   circleIntersectsConvex,
   makeObbVertices,
   makeRegularPolygon,
+  offsetConvexOutward,
   pointInConvex,
   polygonSignedArea,
   resolveCircleConvex,
   resolveCircleInsideConvex,
   segmentConvexFirstHit,
+  segmentExitConvex,
   vec,
   ZERO,
   type Vec2,
@@ -101,6 +103,27 @@ describe('circle vs convex polygon', () => {
     const result = resolveCircleConvex(center, 6, WALL);
     expect(result.collided).toBe(true);
     expect(circleIntersectsConvex(result.position, 6, WALL)).toBe(false);
+  });
+
+  it('inflates convex polygons outward for circle-swept wall queries', () => {
+    const square = makeObbVertices(vec(0, 0), 12, 100, 0);
+    const inflated = offsetConvexOutward(square, 10);
+    expect(Math.min(...inflated.map((point) => point.x))).toBeCloseTo(-22);
+    expect(Math.max(...inflated.map((point) => point.x))).toBeCloseTo(22);
+    expect(Math.min(...inflated.map((point) => point.y))).toBeCloseTo(-110);
+    expect(Math.max(...inflated.map((point) => point.y))).toBeCloseTo(110);
+    expect(segmentConvexFirstHit(vec(-100, 0), vec(100, 0), inflated)?.point.x).toBeCloseTo(-22);
+  });
+
+  it('finds boundary exit with a radius margin from inside the triangle', () => {
+    const triangle = [vec(0, -500), vec(433, 250), vec(-433, 250)];
+    const hit = segmentExitConvex(vec(0, 0), vec(0, 1000), triangle, 20);
+    expect(hit).not.toBeNull();
+    if (hit !== null) {
+      expect(hit.point.y).toBeCloseTo(250 - 20, 4);
+      expect(hit.normal.y).toBeCloseTo(1, 4);
+    }
+    expect(segmentExitConvex(vec(0, 0), vec(0, -100), triangle, 20)).toBeNull();
   });
 
   it('keeps circles inside a triangular boundary with the radius margin', () => {

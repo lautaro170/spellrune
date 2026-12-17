@@ -10,11 +10,19 @@ import {
   isOpenFloor,
   moveCircle,
   type InputFrame,
+  type LmbSpellId,
   type MapData,
   type StoneId,
   type Vec2,
 } from '@spellrune/shared';
-import { createPlayerSim, type PlayerSim } from './entities.js';
+import { tryCastLmb } from '../combat/cast.js';
+import { stepProjectiles } from '../combat/projectileSystem.js';
+import {
+  KNOCKBACK_DURATION_SEC,
+  createPlayerSim,
+  type PlayerSim,
+  type ProjectileSim,
+} from './entities.js';
 import { SeededRng } from './rng.js';
 import { clamp, recomputeStats, roundGameValue } from './stats.js';
 
@@ -39,11 +47,28 @@ export interface PlayerSnapshot {
   readonly respawnAt: number | null;
 }
 
+export interface ProjectileSnapshot {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly spellId: LmbSpellId;
+  readonly x: number;
+  readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly damage: number;
+  readonly radius: number;
+  readonly distanceTraveled: number;
+  readonly bouncesLeft: number;
+  readonly alive: boolean;
+}
+
 export interface WorldSnapshot {
   readonly tick: number;
   readonly now: number;
   readonly rngState: number;
   readonly players: readonly PlayerSnapshot[];
+  readonly projectiles: readonly ProjectileSnapshot[];
+  readonly kills: readonly { readonly playerId: number; readonly count: number }[];
 }
 
 /**
@@ -53,11 +78,14 @@ export class World {
   readonly mapData: MapData;
   readonly rng: SeededRng;
   readonly players = new Map<number, PlayerSim>();
+  readonly projectiles = new Map<number, ProjectileSim>();
+  readonly kills = new Map<number, number>();
 
   tick = 0;
   now = 0;
 
   private nextPlayerId = 1;
+  private nextProjectileId = 1;
   private readonly spawnLastUsedAt = new Map<string, number>();
 
   constructor(options: WorldOptions = {}) {
@@ -91,6 +119,16 @@ export class World {
       throw new Error(`Unknown player ${playerId}`);
     }
     return player;
+  }
+
+  allocateProjectileId(): number {
+    const id = this.nextProjectileId;
+    this.nextProjectileId += 1;
+    return id;
+  }
+
+  setLmbSpell(playerId: number, spellId: LmbSpellId): void {
+    this.mustGetPlayer(playerId).lmbSpellId = spellId;
   }
 
   enqueueInput(playerId: number, frame: InputFrame): boolean {
@@ -140,7 +178,7 @@ export class World {
    * Applies damage unless the target is dead or protected. Returns the amount
    * actually removed from HP.
    */
-  applyDamage(targetId: number, amount: number, _sourceId?: number): number {
+  applyDamage(targetId: number, amount: number, sourceId?: number): number {
     const target = this.mustGetPlayer(targetId);
     if (!target.alive || amount <= 0) {
       return 0;
@@ -154,9 +192,25 @@ export class World {
     target.lastDamageAt = this.now;
     if (target.hp <= 0) {
       target.hp = 0;
-      this.killPlayer(target);
+      this.killPlayer(target, sourceId);
     }
     return roundGameValue(before - target.hp);
+  }
+
+  applyKnockback(targetId: number, deltaX: number, deltaY: number): void {
+    const target = this.mustGetPlayer(targetId);
+    if (!target.alive || this.now < target.protectedUntil - TIME_EPSILON) {
+      return;
+    }
+    if (Math.abs(deltaX) <= TIME_EPSILON && Math.abs(deltaY) <= TIME_EPSILON) {
+      return;
+    }
+    target.knockbackX += deltaX;
+    target.knockbackY += deltaY;
+    target.knockbackTimeLeft = Math.max(
+      target.knockbackTimeLeft,
+      KNOCKBACK_DURATION_SEC,
+    );
   }
 
   step(dt: number = SIM_DT_SEC): void {
@@ -181,8 +235,12 @@ export class World {
       }
     }
 
-    // 3-5. Spatial index, projectiles, hazards, and mobs arrive in later
-    // milestones. The fixed order remains reserved here.
+    // 3. Spatial index rebuild (projectiles query current world state in M3;
+    // the uniform broadphase arrives with the larger entity counts in M8).
+    // 4. Projectile collision events resolved chronologically.
+    stepProjectiles(this);
+
+    // 5. Hazards and mobs arrive in later milestones.
 
     // 6. Consequences (respawns; deaths/drops/win checks join in later milestones).
     for (const id of orderedIds) {
@@ -212,11 +270,32 @@ export class World {
         protectedUntil: player.protectedUntil,
         respawnAt: player.respawnAt,
       }));
+    const projectiles = [...this.projectiles.values()]
+      .sort((a, b) => a.id - b.id)
+      .map<ProjectileSnapshot>((projectile) => ({
+        id: projectile.id,
+        ownerId: projectile.ownerId,
+        spellId: projectile.snapshot.spellId,
+        x: projectile.x,
+        y: projectile.y,
+        vx: projectile.vx,
+        vy: projectile.vy,
+        damage: projectile.damage,
+        radius: projectile.radius,
+        distanceTraveled: projectile.distanceTraveled,
+        bouncesLeft: projectile.bouncesLeft,
+        alive: projectile.alive,
+      }));
+    const kills = [...this.kills.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([playerId, count]) => ({ playerId, count }));
     return {
       tick: this.tick,
       now: this.now,
       rngState: this.rng.getState(),
       players,
+      projectiles,
+      kills,
     };
   }
 
@@ -229,6 +308,7 @@ export class World {
     let moveX = 0;
     let moveY = 0;
     let wantsDash = false;
+    let wantsLmb = false;
 
     if (frame !== undefined) {
       player.lastProcessedSeq = frame.seq;
@@ -244,9 +324,13 @@ export class World {
       wantsDash =
         (frame.pressedMask & INPUT_PRESSED.DASH) !== 0 ||
         (frame.heldMask & INPUT_HELD.DASH) !== 0;
+      wantsLmb =
+        (frame.pressedMask & INPUT_PRESSED.LMB) !== 0 ||
+        (frame.heldMask & INPUT_HELD.LMB) !== 0;
     }
 
     this.updateResources(player);
+    this.updateKnockback(player);
 
     const moveLength = Math.hypot(moveX, moveY);
     let direction: Vec2 | null = null;
@@ -275,6 +359,48 @@ export class World {
       );
       player.x = moved.position.x;
       player.y = moved.position.y;
+    }
+
+    if (wantsLmb) {
+      tryCastLmb(this, player);
+    }
+  }
+
+  private updateKnockback(player: PlayerSim): void {
+    if (player.knockbackTimeLeft <= TIME_EPSILON) {
+      player.knockbackX = 0;
+      player.knockbackY = 0;
+      return;
+    }
+    if (
+      Math.abs(player.knockbackX) <= TIME_EPSILON &&
+      Math.abs(player.knockbackY) <= TIME_EPSILON
+    ) {
+      player.knockbackTimeLeft = 0;
+      return;
+    }
+
+    const step = Math.min(SIM_DT_SEC, player.knockbackTimeLeft);
+    const fraction = step / player.knockbackTimeLeft;
+    const delta = {
+      x: player.knockbackX * fraction,
+      y: player.knockbackY * fraction,
+    };
+    const moved = moveCircle(
+      this.mapData,
+      { x: player.x, y: player.y },
+      delta,
+      player.stats.radius,
+    );
+    player.x = moved.position.x;
+    player.y = moved.position.y;
+    player.knockbackX -= delta.x;
+    player.knockbackY -= delta.y;
+    player.knockbackTimeLeft -= step;
+    if (player.knockbackTimeLeft <= TIME_EPSILON) {
+      player.knockbackTimeLeft = 0;
+      player.knockbackX = 0;
+      player.knockbackY = 0;
     }
   }
 
@@ -341,7 +467,7 @@ export class World {
     player.y = moved.position.y;
   }
 
-  private spendStamina(player: PlayerSim, cost: number): void {
+  spendStamina(player: PlayerSim, cost: number): void {
     player.lastStaminaSpendAt = this.now;
     player.stamina = roundGameValue(player.stamina - cost);
     if (player.stamina < 0) {
@@ -359,7 +485,7 @@ export class World {
     }
   }
 
-  private killPlayer(player: PlayerSim): void {
+  private killPlayer(player: PlayerSim, sourceId?: number): void {
     if (!player.alive) {
       return;
     }
@@ -367,11 +493,35 @@ export class World {
     player.hp = 0;
     player.stamina = 0;
     player.overloaded = false;
+    player.knockbackX = 0;
+    player.knockbackY = 0;
+    player.knockbackTimeLeft = 0;
     player.inputQueue = [];
     player.lastProcessedSeq = Math.max(
       player.lastProcessedSeq,
       player.lastQueuedSeq,
     );
+
+    if (sourceId !== undefined && sourceId !== player.id) {
+      const killer = this.players.get(sourceId);
+      if (killer !== undefined) {
+        this.kills.set(killer.id, (this.kills.get(killer.id) ?? 0) + 1);
+        if (killer.alive) {
+          killer.hp = Math.min(
+            killer.maxHp,
+            roundGameValue(
+              killer.hp + killer.maxHp * BASE_STATS.killSiphonHpFraction,
+            ),
+          );
+          if (killer.hp >= killer.maxHp - TIME_EPSILON) {
+            killer.hp = killer.maxHp;
+          }
+          killer.stamina = killer.maxStamina;
+          killer.overloaded = false;
+          killer.lastStaminaSpendAt = -Infinity;
+        }
+      }
+    }
 
     let delay: number;
     if (this.now < MATCH_STANDARD_PHASE_SEC) {
@@ -406,6 +556,10 @@ export class World {
     player.lastDamageAt = this.now;
     player.lastStaminaSpendAt = -Infinity;
     player.dashReadyAt = this.now;
+    player.lmbReadyAt = this.now;
+    player.knockbackX = 0;
+    player.knockbackY = 0;
+    player.knockbackTimeLeft = 0;
     player.protectedUntil = this.now + player.stats.respawnProtectionSec;
     player.inputQueue = [];
     player.lastProcessedSeq = Math.max(
