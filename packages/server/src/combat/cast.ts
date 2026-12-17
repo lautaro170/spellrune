@@ -1,8 +1,15 @@
 import {
   LMB_SPELLS,
+  RUNE_TUNING,
+  add,
   fan,
+  findNearestOpenFloor,
+  isOpenFloor,
+  length,
   normalize,
   ring,
+  scale,
+  subtract,
   type Vec2,
 } from '@spellrune/shared';
 import { applyRuneBuildHooks } from '../runes/registry.js';
@@ -96,7 +103,11 @@ export function spawnProjectileSet(
  * without side effects when the player cannot cast. A cast that overspends
  * stamina still executes, then enters Overload for future actions.
  */
-export function tryCastLmb(world: World, player: PlayerSim): boolean {
+export function tryCastLmb(
+  world: World,
+  player: PlayerSim,
+  aimTarget?: Vec2,
+): boolean {
   if (
     !player.alive ||
     player.overloaded ||
@@ -115,69 +126,93 @@ export function tryCastLmb(world: World, player: PlayerSim): boolean {
   }
 
   const blueprint = createBaseBlueprint(player);
+  if (player.catalystEmpowered) {
+    blueprint.damageMultiplier *= player.empowerDamageMultiplier;
+    blueprint.sizeMultiplier *= player.empowerSizeMultiplier;
+  }
+  const overchargeActive =
+    player.runes.includes('overcharge') &&
+    world.now - player.lastLmbCastAt + CAST_EPSILON >=
+      RUNE_TUNING.overcharge.idleSec;
+  if (overchargeActive) {
+    blueprint.damageMultiplier *= RUNE_TUNING.overcharge.damageMultiplier;
+    blueprint.sizeMultiplier *= RUNE_TUNING.overcharge.sizeMultiplier;
+  }
   applyRuneBuildHooks(player, blueprint);
 
-  const origin: Vec2 = { x: player.x, y: player.y };
-  const snapshot = snapshotFromBlueprint(player, blueprint, origin);
+  const casterPosition: Vec2 = { x: player.x, y: player.y };
+  let spatialOrigin: Vec2 = casterPosition;
+  let baseAngle = player.aimAngle;
+
+  if (blueprint.mirrorWorld && aimTarget !== undefined) {
+    const offset = subtract(aimTarget, casterPosition);
+    const cursorDistance = length(offset);
+    if (cursorDistance > RUNE_TUNING.mirrorWorld.cursorEpsilonUnits) {
+      const direction = normalize(offset);
+      const maxRange = roundGameValue(
+        config.maxRange * blueprint.rangeMultiplier,
+      );
+      const clampedDistance = Math.min(cursorDistance, maxRange);
+      const desired = add(casterPosition, scale(direction, clampedDistance));
+      const radius = roundGameValue(config.radius * blueprint.sizeMultiplier);
+      const dynamic = world.dynamicColliders();
+      let spawn: Vec2;
+      if (isOpenFloor(world.mapData, desired, radius, dynamic)) {
+        spawn = desired;
+      } else {
+        spawn =
+          findNearestOpenFloor(world.mapData, desired, radius, dynamic, {
+            maxDistance: RUNE_TUNING.mirrorWorld.openFloorSearchRadius,
+            step: 8,
+          }) ?? casterPosition;
+      }
+      spatialOrigin = spawn;
+      const towardCaster = subtract(casterPosition, spawn);
+      if (length(towardCaster) > CAST_EPSILON) {
+        baseAngle = Math.atan2(towardCaster.y, towardCaster.x);
+      }
+    }
+  }
+
+  const snapshot = snapshotFromBlueprint(
+    player,
+    blueprint,
+    casterPosition,
+    spatialOrigin,
+  );
   const directions =
     blueprint.formation === 'ring'
-      ? ring(player.aimAngle, blueprint.count)
-      : fan(player.aimAngle, blueprint.count, blueprint.spreadRadians);
+      ? ring(baseAngle, blueprint.count)
+      : fan(baseAngle, blueprint.count, blueprint.spreadRadians);
+  const spawns = directions.map(() => spatialOrigin);
+  spawnProjectileSet(world, snapshot, spawns, directions);
 
-  spawnProjectileSet(
-    world,
-    snapshot,
-    directions.map(() => origin),
-    directions,
-  );
+  const ghost = blueprint.ghost;
+  if (ghost !== null) {
+    const ghostSnapshot: CastSnapshot = {
+      ...snapshot,
+      damage: roundGameValue(snapshot.damage * ghost.damageMultiplier),
+      expiryAoeDamage: roundGameValue(
+        snapshot.expiryAoeDamage * ghost.damageMultiplier,
+      ),
+      isGhost: true,
+    };
+    world.scheduleGhostCast({
+      executeAt: world.now + ghost.delaySec,
+      ownerId: player.id,
+      snapshot: ghostSnapshot,
+      spawns: [...spawns],
+      directions: [...directions],
+    });
+  }
+
+  player.lastLmbCastAt = world.now;
+  if (player.catalystEmpowered) {
+    player.catalystEmpowered = false;
+    player.empowerDamageMultiplier = 1;
+    player.empowerSizeMultiplier = 1;
+  }
   return true;
 }
 
-export type DamageKind = 'direct' | 'explosion' | 'hazard';
-
-/**
- * Area damage from an explosion. The owner is immune. Protected targets and
- * dead entities are skipped. No line-of-sight check is applied. Targets with
- * an active Counter window are still offered to applyDamage so they can absorb
- * the event before damage is applied.
- */
-export function explode(
-  world: World,
-  ownerId: number,
-  center: Vec2,
-  radius: number,
-  damage: number,
-  knockback = 0,
-): void {
-  if (radius <= 0 || damage <= 0) {
-    return;
-  }
-  const ordered = [...world.players.values()].sort((a, b) => a.id - b.id);
-  for (const target of ordered) {
-    if (
-      target.id === ownerId ||
-      !target.alive ||
-      world.isImmune(target)
-    ) {
-      continue;
-    }
-    const offsetX = target.x - center.x;
-    const offsetY = target.y - center.y;
-    const distance = Math.hypot(offsetX, offsetY);
-    if (distance > radius + target.stats.radius + 1e-9) {
-      continue;
-    }
-    world.applyDamage(target.id, damage, ownerId, 'explosion');
-    if (knockback > 0 && target.alive) {
-      const direction =
-        distance > 1e-9
-          ? normalize({ x: offsetX, y: offsetY })
-          : { x: 0, y: 0 };
-      world.applyKnockback(
-        target.id,
-        direction.x * knockback,
-        direction.y * knockback,
-      );
-    }
-  }
-}
+export { explode, type DamageKind } from './area.js';

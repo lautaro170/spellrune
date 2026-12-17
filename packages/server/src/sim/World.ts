@@ -31,9 +31,11 @@ import {
   type Vec2,
 } from '@spellrune/shared';
 import { explode, tryCastLmb } from '../combat/cast.js';
-import { RunePool } from '../match/RunePool.js';
+import { spawnProjectileSet } from '../combat/cast.js';
 import { stepHooks } from '../combat/hookSystem.js';
 import { stepProjectiles } from '../combat/projectileSystem.js';
+import { runOverloadHooks, runRmbCastHooks } from '../runes/registry.js';
+import { RunePool } from '../match/RunePool.js';
 import {
   executeRmbCast,
   isRmbFailure,
@@ -42,12 +44,15 @@ import {
 import {
   KNOCKBACK_DURATION_SEC,
   createPlayerSim,
+  type FuseSim,
   type GroundDropKind,
   type GroundDropSim,
   type HookSim,
   type PlayerSim,
   type ProjectileSim,
+  type PuddleSim,
   type RunicWallSim,
+  type ScheduledGhostCast,
 } from './entities.js';
 import { SeededRng } from './rng.js';
 import { clamp, recomputeStats, roundGameValue } from './stats.js';
@@ -110,6 +115,9 @@ export class World {
   readonly kills = new Map<number, number>();
   readonly runePool = new RunePool();
   readonly drops = new Map<number, GroundDropSim>();
+  readonly fuses = new Map<number, FuseSim>();
+  readonly puddles = new Map<number, PuddleSim>();
+  readonly ghostCasts: ScheduledGhostCast[] = [];
 
   tick = 0;
   now = 0;
@@ -119,6 +127,8 @@ export class World {
   private nextWallId = 1;
   private nextHookId = 1;
   private nextDropId = 1;
+  private nextFuseId = 1;
+  private nextPuddleId = 1;
   private wallsVersion = 0;
   private dynamicCache: {
     readonly version: number;
@@ -310,6 +320,142 @@ export class World {
     const id = this.nextDropId;
     this.nextDropId += 1;
     return id;
+  }
+
+  // -------------------------------------------------------------------------
+  // Tier 2/3 rune runtime entities: Ghost casts, Sticky Fuse, Arcane Trail
+  // -------------------------------------------------------------------------
+
+  scheduleGhostCast(cast: ScheduledGhostCast): void {
+    this.ghostCasts.push(cast);
+  }
+
+  attachFuse(
+    ownerId: number,
+    targetId: number,
+    radius: number,
+    damage: number,
+    delaySec: number,
+  ): void {
+    const id = this.nextFuseId;
+    this.nextFuseId += 1;
+    this.fuses.set(id, {
+      id,
+      ownerId,
+      targetId,
+      detonateAt: this.now + delaySec,
+      radius,
+      damage,
+    });
+  }
+
+  spawnPuddle(ownerId: number, position: Vec2): PuddleSim {
+    const id = this.nextPuddleId;
+    this.nextPuddleId += 1;
+    const tuning = RUNE_TUNING.arcaneTrail;
+    const puddle: PuddleSim = {
+      id,
+      ownerId,
+      x: position.x,
+      y: position.y,
+      radius: tuning.puddleRadius,
+      nextTickAt: this.now + tuning.tickIntervalSec,
+      ticksDone: 0,
+      maxTicks: tuning.maxTicksPerPuddle,
+      tickIntervalSec: tuning.tickIntervalSec,
+      damage: tuning.tickDamage,
+    };
+    this.puddles.set(id, puddle);
+    return puddle;
+  }
+
+  private processDueGhostCasts(): void {
+    if (this.ghostCasts.length === 0) {
+      return;
+    }
+    const remaining: ScheduledGhostCast[] = [];
+    for (const cast of this.ghostCasts) {
+      if (this.now + TIME_EPSILON >= cast.executeAt) {
+        spawnProjectileSet(this, cast.snapshot, cast.spawns, cast.directions);
+      } else {
+        remaining.push(cast);
+      }
+    }
+    this.ghostCasts.splice(0, this.ghostCasts.length, ...remaining);
+  }
+
+  private processFuses(): void {
+    const ordered = [...this.fuses.values()].sort((a, b) => a.id - b.id);
+    for (const fuse of ordered) {
+      if (this.now + TIME_EPSILON < fuse.detonateAt) {
+        continue;
+      }
+      this.fuses.delete(fuse.id);
+      const target = this.players.get(fuse.targetId);
+      if (target !== undefined && target.alive) {
+        explode(
+          this,
+          fuse.ownerId,
+          { x: target.x, y: target.y },
+          fuse.radius,
+          fuse.damage,
+        );
+      }
+    }
+  }
+
+  private removeFusesTargeting(playerId: number): void {
+    for (const [fuseId, fuse] of this.fuses) {
+      if (fuse.targetId === playerId) {
+        this.fuses.delete(fuseId);
+      }
+    }
+  }
+
+  private tickPuddles(): void {
+    if (this.puddles.size === 0) {
+      return;
+    }
+    const applied = new Set<string>();
+    const orderedPuddles = [...this.puddles.values()].sort(
+      (a, b) => a.id - b.id,
+    );
+    const orderedPlayers = [...this.players.values()]
+      .filter((player) => player.alive)
+      .sort((a, b) => a.id - b.id);
+
+    for (const puddle of orderedPuddles) {
+      while (
+        puddle.ticksDone < puddle.maxTicks &&
+        puddle.nextTickAt <= this.now + TIME_EPSILON
+      ) {
+        puddle.ticksDone += 1;
+        puddle.nextTickAt += puddle.tickIntervalSec;
+        for (const target of orderedPlayers) {
+          if (target.id === puddle.ownerId || !target.alive) continue;
+          if (this.isImmune(target)) continue;
+          const distance = Math.hypot(
+            target.x - puddle.x,
+            target.y - puddle.y,
+          );
+          if (distance > puddle.radius + target.stats.radius + TIME_EPSILON) {
+            continue;
+          }
+          const stackKey = `${puddle.ownerId}:${target.id}`;
+          if (applied.has(stackKey)) {
+            continue;
+          }
+          applied.add(stackKey);
+          this.applyDamage(target.id, puddle.damage, puddle.ownerId, 'hazard');
+        }
+      }
+    }
+
+    for (const [puddleId, puddle] of this.puddles) {
+      if (puddle.ticksDone >= puddle.maxTicks) {
+        this.puddles.delete(puddleId);
+      }
+    }
   }
 
   private createDrop(
@@ -659,6 +805,8 @@ export class World {
     this.now = this.tick * SIM_DT_SEC;
     this.expireTimedObjects();
     this.expireDrops();
+    this.processDueGhostCasts();
+    this.processFuses();
 
     const orderedIds = [...this.players.keys()].sort((a, b) => a - b);
 
@@ -678,8 +826,9 @@ export class World {
     // 4. Hooks and projectile collision events resolved chronologically.
     stepHooks(this);
     stepProjectiles(this);
+    this.tickPuddles();
 
-    // 5. Hazards and mobs arrive in later milestones.
+    // 5. Mobs arrive in M8.
 
     // 6. Consequences (respawns; deaths/drops/win checks join in later milestones).
     for (const id of orderedIds) {
@@ -836,12 +985,12 @@ export class World {
     }
 
     if (wantsLmb) {
-      tryCastLmb(this, player);
+      tryCastLmb(this, player, castTarget);
     }
     if (wantsRmb) {
       const plan = resolveRmbCast(this, player, castTarget);
-      if (!isRmbFailure(plan)) {
-        executeRmbCast(this, plan);
+      if (!isRmbFailure(plan) && executeRmbCast(this, plan)) {
+        runRmbCastHooks(this, player);
       }
     }
     if (swapSlot !== null) {
@@ -1093,7 +1242,10 @@ export class World {
     player.stamina = roundGameValue(player.stamina - cost);
     if (player.stamina < 0) {
       player.stamina = 0;
-      player.overloaded = true;
+      if (!player.overloaded) {
+        player.overloaded = true;
+        runOverloadHooks(this, player);
+      }
     }
   }
 
@@ -1119,6 +1271,9 @@ export class World {
     player.counterInvulnerableUntil = 0;
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
+    player.catalystEmpowered = false;
+    player.empowerDamageMultiplier = 1;
+    player.empowerSizeMultiplier = 1;
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;
@@ -1127,6 +1282,7 @@ export class World {
       player.lastProcessedSeq,
       player.lastQueuedSeq,
     );
+    this.removeFusesTargeting(player.id);
 
     const killer =
       sourceId !== undefined && sourceId !== player.id
@@ -1191,6 +1347,10 @@ export class World {
     player.counterInvulnerableUntil = 0;
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
+    player.lastLmbCastAt = this.now;
+    player.catalystEmpowered = false;
+    player.empowerDamageMultiplier = 1;
+    player.empowerSizeMultiplier = 1;
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;

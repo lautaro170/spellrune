@@ -61,6 +61,30 @@ function stepHook(world: World, hook: HookSim, ownerId: number): void {
   const from: Vec2 = { x: hook.x, y: hook.y };
   const to = add(from, scale(direction, moveDistance));
 
+  // Hostile Spell Eater projectiles destroy an Astral Hook in flight.
+  const enemyProjectiles = [...world.projectiles.values()].sort(
+    (a, b) => a.id - b.id,
+  );
+  for (const projectile of enemyProjectiles) {
+    if (
+      !projectile.alive ||
+      projectile.ownerId === ownerId ||
+      !projectile.snapshot.spellEater
+    ) {
+      continue;
+    }
+    const interception = segmentCircleFirstHit(
+      from,
+      to,
+      { x: projectile.x, y: projectile.y },
+      projectile.radius + hook.radius,
+    );
+    if (interception !== null) {
+      hook.alive = false;
+      return;
+    }
+  }
+
   let earliest: HookEvent | null = null;
   const consider = (event: HookEvent): void => {
     if (

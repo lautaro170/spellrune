@@ -39,6 +39,36 @@ export interface RecallAnchor {
   readonly expiresAt: number;
 }
 
+export interface FuseSim {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly targetId: number;
+  readonly detonateAt: number;
+  readonly radius: number;
+  readonly damage: number;
+}
+
+export interface PuddleSim {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  nextTickAt: number;
+  ticksDone: number;
+  readonly maxTicks: number;
+  readonly tickIntervalSec: number;
+  readonly damage: number;
+}
+
+export interface ScheduledGhostCast {
+  readonly executeAt: number;
+  readonly ownerId: number;
+  readonly snapshot: CastSnapshot;
+  readonly spawns: readonly Vec2[];
+  readonly directions: readonly Vec2[];
+}
+
 export interface CastSnapshot {
   readonly spellId: LmbSpellId;
   readonly ownerId: number;
@@ -146,6 +176,10 @@ export interface PlayerSim {
   counterInvulnerableUntil: number;
   pullSourceId: number | null;
   pullTimeLeft: number;
+  lastLmbCastAt: number;
+  catalystEmpowered: boolean;
+  empowerDamageMultiplier: number;
+  empowerSizeMultiplier: number;
   knockbackX: number;
   knockbackY: number;
   knockbackTimeLeft: number;
@@ -214,6 +248,10 @@ export function createPlayerSim(
     counterInvulnerableUntil: 0,
     pullSourceId: null,
     pullTimeLeft: 0,
+    lastLmbCastAt: 0,
+    catalystEmpowered: false,
+    empowerDamageMultiplier: 1,
+    empowerSizeMultiplier: 1,
     knockbackX: 0,
     knockbackY: 0,
     knockbackTimeLeft: 0,

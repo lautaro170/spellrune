@@ -24,6 +24,7 @@ import { explode } from './cast.js';
 const TIME_EPSILON = 1e-9;
 const POSITION_NUDGE = 1e-3;
 const PRIORITY_PROJECTILE_WALL = 1;
+const PRIORITY_PROJECTILE_PROJECTILE = 2;
 const PRIORITY_PROJECTILE_ENTITY = 3;
 const PRIORITY_TICK_END = 99;
 
@@ -32,6 +33,7 @@ type ProjectileEventKind =
   | 'boundary'
   | 'max-range'
   | 'return-origin'
+  | 'projectile'
   | 'entity'
   | 'tick-end';
 
@@ -46,6 +48,8 @@ interface ProjectileEvent {
   readonly distanceAtEvent: number;
   readonly normal?: Vec2;
   readonly targetId?: number;
+  readonly otherProjectileId?: number;
+  readonly otherVersion?: number;
 }
 
 class EventHeap {
@@ -142,6 +146,7 @@ export function stepProjectiles(world: World): void {
       }
     }
   }
+  scheduleSpellEaterPairs(ordered, queue);
 
   while (queue.size > 0) {
     const event = queue.pop();
@@ -208,6 +213,33 @@ export function stepProjectiles(world: World): void {
         }
         break;
       }
+      case 'projectile': {
+        if (
+          event.otherProjectileId === undefined ||
+          event.otherVersion === undefined
+        ) {
+          break;
+        }
+        const other = world.projectiles.get(event.otherProjectileId);
+        if (
+          other === undefined ||
+          !other.alive ||
+          other.version !== event.otherVersion
+        ) {
+          break;
+        }
+        const eaterA = projectile.snapshot.spellEater;
+        const eaterB = other.snapshot.spellEater;
+        if (eaterA && eaterB) {
+          terminateProjectile(projectile);
+          terminateProjectile(other);
+        } else if (eaterA) {
+          terminateProjectile(other);
+        } else if (eaterB) {
+          terminateProjectile(projectile);
+        }
+        break;
+      }
       case 'entity': {
         if (event.targetId === undefined) {
           break;
@@ -232,6 +264,49 @@ export function stepProjectiles(world: World): void {
   for (const [id, projectile] of world.projectiles) {
     if (!projectile.alive) {
       world.projectiles.delete(id);
+    }
+  }
+}
+
+function scheduleSpellEaterPairs(
+  projectiles: readonly ProjectileSim[],
+  queue: EventHeap,
+): void {
+  for (let i = 0; i < projectiles.length; i += 1) {
+    const a = projectiles[i];
+    if (a === undefined || !a.alive) continue;
+    for (let j = i + 1; j < projectiles.length; j += 1) {
+      const b = projectiles[j];
+      if (b === undefined || !b.alive) continue;
+      if (a.ownerId === b.ownerId) continue;
+      if (!a.snapshot.spellEater && !b.snapshot.spellEater) continue;
+
+      const relativeVelocity = {
+        x: a.vx - b.vx,
+        y: a.vy - b.vy,
+      };
+      const from: Vec2 = { x: a.x, y: a.y };
+      const to = add(from, scale(relativeVelocity, SIM_DT_SEC));
+      const hit = segmentCircleFirstHit(
+        from,
+        to,
+        { x: b.x, y: b.y },
+        a.radius + b.radius,
+      );
+      if (hit === null) continue;
+      const time = hit.t * SIM_DT_SEC;
+      queue.push({
+        kind: 'projectile',
+        time,
+        priority: PRIORITY_PROJECTILE_PROJECTILE,
+        eventId: `projectile:${a.id}:${b.id}`,
+        projectileId: a.id,
+        version: a.version,
+        otherProjectileId: b.id,
+        otherVersion: b.version,
+        point: hit.point,
+        distanceAtEvent: a.distanceTraveled,
+      });
     }
   }
 }

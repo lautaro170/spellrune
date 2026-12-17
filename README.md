@@ -48,7 +48,7 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Milestones M0–M6 are implemented and committed (see `git log` and `plan.md`):
+Milestones M0–M7 are implemented and committed (see `git log` and `plan.md`):
 
 - **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
 - **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
@@ -60,4 +60,6 @@ Milestones M0–M6 are implemented and committed (see `git log` and `plan.md`):
 
 - **M6 rune foundation + Tier 1:** deterministic rune hook registry and ordered stat modifiers, unique 22-rune pool, death/generated drops, Lucky Charm, Vitality Spark fallback, 45 s dissolve, auto-pickup, 1–4 slot swaps, Boomerang, Ricochet, Phase Stride, Vampiric Spark, Lucky Charm, Long Dash, Efficient Dash, Sniper’s Lens, Heavy Shot, Second Wind, and Hawk Eye AOI scaling.
 
-Not implemented yet: Tier 2/3 runes and full interaction matrix (M7), PvE/map content (M8), full session/Stone lifecycle (M9), and feature-complete client/hardening (M10–M11). Continue with `plan.md`.
+- **M7 Tier 2/3 runes:** Tri-Fork, Ghost Shot delayed copies, Volatile Overload shockwave/projectile redirection, Magnetic Pull steering, Sticky Fuse sigils, Arcane Trail puddles, Catalyst Surge, Overcharge, Glass Archmage, Mirror World spatial overrides, and Spell Eater projectile-vs-projectile interactions with tests for non-recursion, silent Cinder destruction, eater cancellation, and puddle/hazard semantics.
+
+Not implemented yet: PvE/map content (M8), full session/Stone lifecycle (M9), and feature-complete client/hardening (M10–M11). Continue with `plan.md`.
