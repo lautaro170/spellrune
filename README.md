@@ -56,7 +56,7 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Milestones M0–M9 are implemented and committed (see `git log` and `plan.md`):
+Milestones M0–M10 are implemented and committed (see `git log` and `plan.md`):
 
 - **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
 - **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
@@ -74,4 +74,6 @@ Milestones M0–M9 are implemented and committed (see `git log` and `plan.md`):
 
 - **M9 match lifecycle and Stones:** waiting/countdown/playing/overtime/ended room FSM with configurable minimum players, automatic/expiring countdown, spectators, disconnect-as-death with 60 s reconnect reservation, elimination and rune return, Stone unseal/pickup buffs, all-piece drop/scatter, Ascension countdown/cancellation/win, and last-seat/no-player end conditions with result hold and rematch reset.
 
-Not implemented yet: feature-complete client (M10) and hardening (M11). Continue with `plan.md`.
+- **M10 client features:** RMB input, 1–4 rune swaps, synced mobs, Runic Walls, drops, puddles, Arcane Trail zones, hooks, mob projectiles, Sticky Fuse markers, and all three globally tracked Stone pieces; HUD rune slots and Stone pips; lobby/countdown/Ascension/Overtime/result banner; minimap with arena, mobs, stones, and visible players; AOI-filtered extras.
+
+Next: final hardening/verification pass (M11) and release notes.

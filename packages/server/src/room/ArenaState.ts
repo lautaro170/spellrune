@@ -18,6 +18,11 @@ export const PlayerSchema = schema(
     alive: t.boolean().view(),
     overloaded: t.boolean().view(),
     lmbSpellId: t.string().view(),
+    rmbSpellId: t.string().view(),
+    rune0: t.string().view(),
+    rune1: t.string().view(),
+    rune2: t.string().view(),
+    rune3: t.string().view(),
     respawnAt: t.number().view(),
     protectedUntil: t.number().view(),
     lastProcessedSeq: t.int32().view(),
@@ -43,6 +48,107 @@ export const ProjectileSchema = schema(
 );
 export type ProjectileSchema = SchemaType<typeof ProjectileSchema>;
 
+export const MobSchema = schema(
+  {
+    kind: t.string().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    hp: t.number().view(),
+    maxHp: t.number().view(),
+    radius: t.number().view(),
+    alive: t.boolean().view(),
+    state: t.string().view(),
+    telegraphKind: t.string().view(),
+    telegraphUntil: t.number().view(),
+    targetId: t.int32().view(),
+  },
+  'MobSchema',
+);
+export type MobSchema = SchemaType<typeof MobSchema>;
+
+export const WallSchema = schema(
+  {
+    ownerId: t.int32().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    rotation: t.number().view(),
+    expiresAt: t.number().view(),
+  },
+  'WallSchema',
+);
+export type WallSchema = SchemaType<typeof WallSchema>;
+
+export const DropSchema = schema(
+  {
+    kind: t.string().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+    runeId: t.string().view(),
+    stoneId: t.string().view(),
+    expiresAt: t.number().view(),
+  },
+  'DropSchema',
+);
+export type DropSchema = SchemaType<typeof DropSchema>;
+
+export const PuddleSchema = schema(
+  {
+    ownerId: t.int32().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+    ticksDone: t.uint8().view(),
+    maxTicks: t.uint8().view(),
+  },
+  'PuddleSchema',
+);
+export type PuddleSchema = SchemaType<typeof PuddleSchema>;
+
+export const FuseSchema = schema(
+  {
+    ownerId: t.int32().view(),
+    targetId: t.int32().view(),
+    detonateAt: t.number().view(),
+  },
+  'FuseSchema',
+);
+export type FuseSchema = SchemaType<typeof FuseSchema>;
+
+export const HookSchema = schema(
+  {
+    ownerId: t.int32().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+  },
+  'HookSchema',
+);
+export type HookSchema = SchemaType<typeof HookSchema>;
+
+export const MobProjectileSchema = schema(
+  {
+    ownerMobId: t.int32().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+  },
+  'MobProjectileSchema',
+);
+export type MobProjectileSchema = SchemaType<typeof MobProjectileSchema>;
+
+/** Globally tracked Stone pieces (always synced, never AOI-filtered). */
+export const StoneSchema = schema(
+  {
+    stoneId: t.string(),
+    x: t.number(),
+    y: t.number(),
+    state: t.string(),
+    holderId: t.int32(),
+  },
+  'StoneSchema',
+);
+export type StoneSchema = SchemaType<typeof StoneSchema>;
+
 /**
  * Transport-only projection of the arena. Global fields are shared with every
  * client; entity maps are filtered per client through StateView.
@@ -56,8 +162,19 @@ export const ArenaState = schema(
     countdownSecondsLeft: t.number(),
     winnerId: t.int32(),
     endReason: t.string(),
+    ascensionHolderId: t.int32(),
+    ascensionEndsAt: t.number(),
+    archonWarning: t.boolean(),
     players: t.map(PlayerSchema).view(),
     projectiles: t.map(ProjectileSchema).view(),
+    mobs: t.map(MobSchema).view(),
+    walls: t.map(WallSchema).view(),
+    drops: t.map(DropSchema).view(),
+    puddles: t.map(PuddleSchema).view(),
+    fuses: t.map(FuseSchema).view(),
+    hooks: t.map(HookSchema).view(),
+    mobProjectiles: t.map(MobProjectileSchema).view(),
+    stones: t.array(StoneSchema),
   },
   'ArenaState',
 );

@@ -154,3 +154,86 @@ h1 {
   text-align: center;
   letter-spacing: 0.04em;
 }
+
+.loadout {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.runes,
+.stones {
+  display: flex;
+  gap: 6px;
+}
+
+.rune-slot {
+  flex: 1;
+  padding: 4px 6px;
+  border: 1px solid rgba(83, 214, 255, 0.25);
+  border-radius: 6px;
+  color: #cbd5e1;
+  font-size: 10px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rune-slot--empty {
+  color: #475569;
+}
+
+.stone-pip {
+  flex: 1;
+  padding: 3px 6px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  color: #64748b;
+  font-size: 10px;
+  text-align: center;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.stone-pip--held {
+  border-color: rgba(250, 204, 21, 0.7);
+  color: #fde68a;
+  background: rgba(250, 204, 21, 0.12);
+}
+
+.minimap {
+  position: fixed;
+  top: 82px;
+  right: 20px;
+  z-index: 1;
+  width: 180px;
+  height: 180px;
+  border: 1px solid rgba(83, 214, 255, 0.25);
+  border-radius: 10px;
+  background: rgba(7, 11, 20, 0.78);
+  pointer-events: none;
+}
+
+.banner {
+  position: fixed;
+  top: 88px;
+  left: 50%;
+  z-index: 2;
+  transform: translateX(-50%);
+  padding: 8px 18px;
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  border-radius: 10px;
+  color: #fde68a;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  background: rgba(8, 15, 28, 0.85);
+  pointer-events: none;
+  display: none;
+}
+
+.banner--visible {
+  display: block;
+}

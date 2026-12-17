@@ -11,6 +11,7 @@ import {
   RESULT_HOLD_SEC,
   SERVER_MESSAGES,
   SIM_TICK_HZ,
+  STARTER_MAP,
   STATE_PATCH_HZ,
   STONE_IDS,
   type WelcomeMessage,
@@ -20,9 +21,22 @@ import { Room, type Client } from 'colyseus';
 import { World } from '../sim/World.js';
 import {
   ArenaState,
+  DropSchema,
+  FuseSchema,
+  HookSchema,
+  MobProjectileSchema,
+  MobSchema,
   PlayerSchema,
   ProjectileSchema,
+  PuddleSchema,
+  StoneSchema,
+  WallSchema,
 } from './ArenaState.js';
+
+interface SchemaMap<S> {
+  set(key: string, value: S): unknown;
+  delete(key: string): unknown;
+}
 import { sanitizeInputFrame } from './inputSanitizer.js';
 
 const AIM_LIMIT = ARENA_CIRCUMRADIUS * 1.5;
@@ -61,6 +75,13 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private readonly spectators = new Map<string, StateView>();
   private readonly playerSchemas = new Map<number, PlayerSchema>();
   private readonly projectileSchemas = new Map<number, ProjectileSchema>();
+  private readonly mobSchemas = new Map<number, MobSchema>();
+  private readonly wallSchemas = new Map<number, WallSchema>();
+  private readonly dropSchemas = new Map<number, DropSchema>();
+  private readonly puddleSchemas = new Map<number, PuddleSchema>();
+  private readonly fuseSchemas = new Map<number, FuseSchema>();
+  private readonly hookSchemas = new Map<number, HookSchema>();
+  private readonly mobProjectileSchemas = new Map<number, MobProjectileSchema>();
 
   constructor() {
     super();
@@ -84,8 +105,22 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.countdownSecondsLeft = 0;
     this.state.winnerId = -1;
     this.state.endReason = '';
+    this.state.ascensionHolderId = -1;
+    this.state.ascensionEndsAt = 0;
+    this.state.archonWarning = false;
     this.state.tick = 0;
     this.state.simulationTime = 0;
+
+    STONE_IDS.forEach((stoneId, index) => {
+      const stone = new StoneSchema();
+      stone.stoneId = stoneId;
+      const altar = STARTER_MAP.sanctums[index]?.altar ?? { x: 0, y: 0 };
+      stone.x = altar.x;
+      stone.y = altar.y;
+      stone.state = 'sealed';
+      stone.holderId = -1;
+      this.state.stones.push(stone);
+    });
 
     this.onMessage(CLIENT_MESSAGES.INPUT, (client, raw: unknown) => {
       this.handleInput(client.sessionId, raw);
@@ -199,6 +234,13 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.spectators.clear();
     this.playerSchemas.clear();
     this.projectileSchemas.clear();
+    this.mobSchemas.clear();
+    this.wallSchemas.clear();
+    this.dropSchemas.clear();
+    this.puddleSchemas.clear();
+    this.fuseSchemas.clear();
+    this.hookSchemas.clear();
+    this.mobProjectileSchemas.clear();
     this.world = null;
   }
 
@@ -290,10 +332,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private startMatch(): void {
     this.world = new World({ seed: randomInt(0, 0xffffffff) });
-    this.playerSchemas.clear();
-    this.projectileSchemas.clear();
-    this.state.players.clear();
-    this.state.projectiles.clear();
+    this.clearEntitySchemas();
     this.state.winnerId = -1;
     this.state.endReason = '';
     this.roomPhase = 'playing';
@@ -318,12 +357,30 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.resultHoldRemaining = RESULT_HOLD_SEC;
   }
 
-  private resetToLobby(): void {
-    this.world = null;
+  private clearEntitySchemas(): void {
     this.playerSchemas.clear();
     this.projectileSchemas.clear();
+    this.mobSchemas.clear();
+    this.wallSchemas.clear();
+    this.dropSchemas.clear();
+    this.puddleSchemas.clear();
+    this.fuseSchemas.clear();
+    this.hookSchemas.clear();
+    this.mobProjectileSchemas.clear();
     this.state.players.clear();
     this.state.projectiles.clear();
+    this.state.mobs.clear();
+    this.state.walls.clear();
+    this.state.drops.clear();
+    this.state.puddles.clear();
+    this.state.fuses.clear();
+    this.state.hooks.clear();
+    this.state.mobProjectiles.clear();
+  }
+
+  private resetToLobby(): void {
+    this.world = null;
+    this.clearEntitySchemas();
     this.state.winnerId = -1;
     this.state.endReason = '';
     this.roomPhase = 'waiting';
@@ -420,7 +477,16 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   private removeSchemaFromAllViews(
-    schema: PlayerSchema | ProjectileSchema,
+    schema:
+      | PlayerSchema
+      | ProjectileSchema
+      | MobSchema
+      | WallSchema
+      | DropSchema
+      | PuddleSchema
+      | FuseSchema
+      | HookSchema
+      | MobProjectileSchema,
   ): void {
     for (const seat of this.seats.values()) {
       if (seat.view.has(schema)) {
@@ -432,6 +498,52 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         view.remove(schema);
       }
     }
+  }
+
+  private syncMap<T, S extends object>(
+    source: readonly T[],
+    getId: (value: T) => number,
+    schemas: Map<number, S>,
+    target: SchemaMap<S>,
+    create: () => S,
+    update: (schema: S, value: T) => void,
+  ): void {
+    const activeIds = new Set<number>();
+    for (const value of source) {
+      const id = getId(value);
+      activeIds.add(id);
+      let schema = schemas.get(id);
+      if (schema === undefined) {
+        schema = create();
+        schemas.set(id, schema);
+        target.set(String(id), schema);
+      }
+      update(schema, value);
+    }
+    for (const id of [...schemas.keys()]) {
+      if (activeIds.has(id)) continue;
+      const schema = schemas.get(id);
+      if (schema !== undefined) {
+        this.removeSchemaFromAllViews(schema as never);
+        target.delete(String(id));
+      }
+      schemas.delete(id);
+    }
+  }
+
+  private resetStoneSchemas(): void {
+    this.state.ascensionHolderId = -1;
+    this.state.ascensionEndsAt = 0;
+    STONE_IDS.forEach((stoneId, index) => {
+      const schema = this.state.stones[index];
+      if (schema === undefined) return;
+      const altar = STARTER_MAP.sanctums[index]?.altar ?? { x: 0, y: 0 };
+      schema.stoneId = stoneId;
+      schema.x = altar.x;
+      schema.y = altar.y;
+      schema.state = 'sealed';
+      schema.holderId = -1;
+    });
   }
 
   private syncState(): void {
@@ -448,6 +560,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
           : 0;
       this.state.winnerId = -1;
       this.state.endReason = '';
+      this.state.archonWarning = false;
+      this.resetStoneSchemas();
       this.refreshSpectatorViews();
       return;
     }
@@ -459,6 +573,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.winnerId =
       world.matchEnded && world.winnerId !== null ? world.winnerId : -1;
     this.state.endReason = world.endReason ?? '';
+    this.state.ascensionHolderId = world.ascension?.holderId ?? -1;
+    this.state.ascensionEndsAt = world.ascension?.endsAt ?? 0;
+    this.state.archonWarning = world.pve.archonWarned;
 
     const orderedPlayers = [...world.players.values()].sort(
       (a, b) => a.id - b.id,
@@ -483,6 +600,11 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       schema.alive = player.alive;
       schema.overloaded = player.overloaded;
       schema.lmbSpellId = player.lmbSpellId;
+      schema.rmbSpellId = player.rmbSpellId;
+      schema.rune0 = player.runes[0] ?? '';
+      schema.rune1 = player.runes[1] ?? '';
+      schema.rune2 = player.runes[2] ?? '';
+      schema.rune3 = player.runes[3] ?? '';
       schema.respawnAt = player.respawnAt ?? 0;
       schema.protectedUntil = player.protectedUntil;
       schema.lastProcessedSeq = player.lastProcessedSeq;
@@ -538,7 +660,148 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       }
     }
 
+    this.syncMap(
+      [...world.mobs.values()].sort((a, b) => a.id - b.id),
+      (mob) => mob.id,
+      this.mobSchemas,
+      this.state.mobs,
+      () => new MobSchema(),
+      (schema, mob) => {
+        schema.kind = mob.kind;
+        schema.x = mob.x;
+        schema.y = mob.y;
+        schema.hp = mob.hp;
+        schema.maxHp = mob.maxHp;
+        schema.radius = mob.radius;
+        schema.alive = mob.alive;
+        schema.state = mob.state;
+        schema.telegraphKind = mob.telegraphKind ?? '';
+        schema.telegraphUntil = mob.telegraphUntil ?? 0;
+        schema.targetId = mob.targetId ?? -1;
+      },
+    );
+    this.syncMap(
+      [...world.runicWalls.values()].sort((a, b) => a.id - b.id),
+      (wall) => wall.id,
+      this.wallSchemas,
+      this.state.walls,
+      () => new WallSchema(),
+      (schema, wall) => {
+        schema.ownerId = wall.ownerId;
+        schema.x = wall.center.x;
+        schema.y = wall.center.y;
+        schema.rotation = wall.rotation;
+        schema.expiresAt = wall.expiresAt;
+      },
+    );
+    this.syncMap(
+      [...world.drops.values()].sort((a, b) => a.id - b.id),
+      (drop) => drop.id,
+      this.dropSchemas,
+      this.state.drops,
+      () => new DropSchema(),
+      (schema, drop) => {
+        schema.kind = drop.kind;
+        schema.x = drop.x;
+        schema.y = drop.y;
+        schema.radius = drop.radius;
+        schema.runeId = drop.runeId ?? '';
+        schema.stoneId = drop.stoneId ?? '';
+        schema.expiresAt = drop.expiresAt ?? 0;
+      },
+    );
+    this.syncMap(
+      [...world.puddles.values()].sort((a, b) => a.id - b.id),
+      (puddle) => puddle.id,
+      this.puddleSchemas,
+      this.state.puddles,
+      () => new PuddleSchema(),
+      (schema, puddle) => {
+        schema.ownerId = puddle.ownerId;
+        schema.x = puddle.x;
+        schema.y = puddle.y;
+        schema.radius = puddle.radius;
+        schema.ticksDone = puddle.ticksDone;
+        schema.maxTicks = puddle.maxTicks;
+      },
+    );
+    this.syncMap(
+      [...world.fuses.values()].sort((a, b) => a.id - b.id),
+      (fuse) => fuse.id,
+      this.fuseSchemas,
+      this.state.fuses,
+      () => new FuseSchema(),
+      (schema, fuse) => {
+        schema.ownerId = fuse.ownerId;
+        schema.targetId = fuse.targetId;
+        schema.detonateAt = fuse.detonateAt;
+      },
+    );
+    this.syncMap(
+      [...world.hooks.values()].sort((a, b) => a.id - b.id),
+      (hook) => hook.id,
+      this.hookSchemas,
+      this.state.hooks,
+      () => new HookSchema(),
+      (schema, hook) => {
+        schema.ownerId = hook.ownerId;
+        schema.x = hook.x;
+        schema.y = hook.y;
+      },
+    );
+    this.syncMap(
+      [...world.mobProjectiles.values()].sort((a, b) => a.id - b.id),
+      (projectile) => projectile.id,
+      this.mobProjectileSchemas,
+      this.state.mobProjectiles,
+      () => new MobProjectileSchema(),
+      (schema, projectile) => {
+        schema.ownerMobId = projectile.ownerMobId;
+        schema.x = projectile.x;
+        schema.y = projectile.y;
+        schema.radius = projectile.radius;
+      },
+    );
+
+    this.syncStones(world);
     this.updateClientViews(world);
+  }
+
+  private syncStones(world: World): void {
+    STONE_IDS.forEach((stoneId, index) => {
+      const schema = this.state.stones[index];
+      if (schema === undefined) return;
+      let holder: { x: number; y: number; id: number } | null = null;
+      const holderPlayer = [...world.players.values()].find(
+        (player) => player.alive && player.stones.has(stoneId),
+      );
+      if (holderPlayer !== undefined) {
+        holder = { x: holderPlayer.x, y: holderPlayer.y, id: holderPlayer.id };
+      }
+      const ground = [...world.drops.values()].find(
+        (drop) => drop.kind === 'stone' && drop.stoneId === stoneId,
+      );
+      const altar = STARTER_MAP.sanctums[index]?.altar ?? { x: 0, y: 0 };
+      schema.stoneId = stoneId;
+      if (holder !== null) {
+        schema.x = holder.x;
+        schema.y = holder.y;
+        schema.state = 'held';
+        schema.holderId = holder.id;
+      } else if (ground !== undefined) {
+        schema.x = ground.x;
+        schema.y = ground.y;
+        schema.state = 'ground';
+        schema.holderId = -1;
+      } else {
+        schema.x = altar.x;
+        schema.y = altar.y;
+        schema.state = world.unsealedSanctums.has(index)
+          ? 'ground'
+          : 'sealed';
+        schema.holderId = -1;
+      }
+    });
   }
 
   private refreshSpectatorViews(): void {
@@ -582,6 +845,65 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
             visionRadius + projectile.radius;
         this.setSchemaVisible(seat.view, schema, visible);
       }
+      for (const [mobId, schema] of this.mobSchemas) {
+        const mob = world.mobs.get(mobId);
+        const visible =
+          mob !== undefined &&
+          Math.hypot(mob.x - viewer.x, mob.y - viewer.y) <=
+            visionRadius + mob.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [wallId, schema] of this.wallSchemas) {
+        const wall = world.runicWalls.get(wallId);
+        const visible =
+          wall !== undefined &&
+          Math.hypot(wall.center.x - viewer.x, wall.center.y - viewer.y) <=
+            visionRadius + 140;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [dropId, schema] of this.dropSchemas) {
+        const drop = world.drops.get(dropId);
+        const visible =
+          drop !== undefined &&
+          Math.hypot(drop.x - viewer.x, drop.y - viewer.y) <=
+            visionRadius + drop.radius + 20;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [puddleId, schema] of this.puddleSchemas) {
+        const puddle = world.puddles.get(puddleId);
+        const visible =
+          puddle !== undefined &&
+          Math.hypot(puddle.x - viewer.x, puddle.y - viewer.y) <=
+            visionRadius + puddle.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [fuseId, schema] of this.fuseSchemas) {
+        const fuse = world.fuses.get(fuseId);
+        const target =
+          fuse === undefined ? undefined : world.players.get(fuse.targetId);
+        const visible =
+          target !== undefined &&
+          target.alive &&
+          Math.hypot(target.x - viewer.x, target.y - viewer.y) <=
+            visionRadius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [hookId, schema] of this.hookSchemas) {
+        const hook = world.hooks.get(hookId);
+        const visible =
+          hook !== undefined &&
+          Math.hypot(hook.x - viewer.x, hook.y - viewer.y) <=
+            visionRadius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [projectileId, schema] of this.mobProjectileSchemas) {
+        const projectile = world.mobProjectiles.get(projectileId);
+        const visible =
+          projectile !== undefined &&
+          Math.hypot(projectile.x - viewer.x, projectile.y - viewer.y) <=
+            visionRadius + projectile.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
     }
 
     for (const view of this.spectators.values()) {
@@ -591,12 +913,42 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       for (const schema of this.projectileSchemas.values()) {
         this.setSchemaVisible(view, schema, true);
       }
+      for (const schema of this.mobSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.wallSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.dropSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.puddleSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.fuseSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.hookSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.mobProjectileSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
     }
   }
 
   private setSchemaVisible(
     view: StateView,
-    schema: PlayerSchema | ProjectileSchema,
+    schema:
+      | PlayerSchema
+      | ProjectileSchema
+      | MobSchema
+      | WallSchema
+      | DropSchema
+      | PuddleSchema
+      | FuseSchema
+      | HookSchema
+      | MobProjectileSchema,
     visible: boolean,
   ): void {
     if (visible) {

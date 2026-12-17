@@ -1,4 +1,5 @@
 import {
+  COMBAT,
   STARTER_MAP,
   WORLD,
   type MapData,
@@ -24,10 +25,76 @@ export interface RenderProjectile {
   readonly radius: number;
 }
 
+export interface RenderMob {
+  readonly id: string;
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly radius: number;
+  readonly alive: boolean;
+  readonly state: string;
+  readonly telegraphUntil: number;
+}
+
+export interface RenderWall {
+  readonly x: number;
+  readonly y: number;
+  readonly rotation: number;
+}
+
+export interface RenderDrop {
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface RenderPuddle {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface RenderStone {
+  readonly stoneId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly state: string;
+}
+
+export interface RenderFuse {
+  readonly targetId: number;
+}
+
+export interface RenderHook {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface RenderMobProjectile {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface RenderExtras {
+  readonly mobs: readonly RenderMob[];
+  readonly walls: readonly RenderWall[];
+  readonly drops: readonly RenderDrop[];
+  readonly puddles: readonly RenderPuddle[];
+  readonly stones: readonly RenderStone[];
+  readonly fuses: readonly RenderFuse[];
+  readonly hooks: readonly RenderHook[];
+  readonly mobProjectiles: readonly RenderMobProjectile[];
+}
+
 export interface SceneFrame {
   readonly camera: Vec2;
   readonly players: readonly RenderPlayer[];
   readonly projectiles: readonly RenderProjectile[];
+  readonly extras?: RenderExtras;
 }
 
 const PLAYER_RADIUS = 20;
@@ -52,6 +119,7 @@ export class SceneRenderer {
   private readonly projectilePool: Graphics[] = [];
   private readonly projectileLayer = new Container();
   private readonly playerLayer = new Container();
+  private readonly extrasLayer = new Graphics();
   private readonly world = new Container();
   private readonly map: MapData = STARTER_MAP;
 
@@ -63,6 +131,7 @@ export class SceneRenderer {
     this.drawStaticMap();
     this.world.addChild(this.playerLayer);
     this.world.addChild(this.projectileLayer);
+    this.world.addChild(this.extrasLayer);
   }
 
   static async create(host: HTMLElement): Promise<SceneRenderer> {
@@ -90,6 +159,109 @@ export class SceneRenderer {
 
     this.updatePlayers(frame.players);
     this.updateProjectiles(frame.projectiles);
+    this.drawExtras(frame);
+  }
+
+  private drawExtras(frame: SceneFrame): void {
+    const g = this.extrasLayer;
+    g.clear();
+    const extras = frame.extras;
+    if (extras === undefined) {
+      return;
+    }
+
+    for (const puddle of extras.puddles) {
+      g.circle(puddle.x, puddle.y, puddle.radius)
+        .fill({ color: 0xfb923c, alpha: 0.22 })
+        .stroke({ color: 0xf97316, width: 1, alpha: 0.5 });
+    }
+
+    for (const wall of extras.walls) {
+      const cos = Math.cos(wall.rotation);
+      const sin = Math.sin(wall.rotation);
+      const halfLength = COMBAT.runicWallLength / 2;
+      const halfThickness = COMBAT.runicWallThickness / 2;
+      const corners: Vec2[] = [
+        { x: -halfLength, y: -halfThickness },
+        { x: halfLength, y: -halfThickness },
+        { x: halfLength, y: halfThickness },
+        { x: -halfLength, y: halfThickness },
+      ].map((point) => ({
+        x: wall.x + point.x * cos - point.y * sin,
+        y: wall.y + point.x * sin + point.y * cos,
+      }));
+      g.poly(flattenPoints(corners))
+        .fill({ color: 0x334155, alpha: 0.95 })
+        .stroke({ color: 0x53d6ff, width: 2, alpha: 0.8 });
+    }
+
+    for (const drop of extras.drops) {
+      const color =
+        drop.kind === 'stone'
+          ? 0xfacc15
+          : drop.kind === 'spark'
+            ? 0xa3e635
+            : 0x38bdf8;
+      g.circle(drop.x, drop.y, Math.max(6, drop.radius))
+        .fill({ color, alpha: 0.9 })
+        .stroke({ color: 0xffffff, width: 1, alpha: 0.5 });
+    }
+
+    for (const stone of extras.stones) {
+      const alpha = stone.state === 'sealed' ? 0.35 : 0.95;
+      const r = stone.state === 'held' ? 6 : 10;
+      g.poly([
+        stone.x, stone.y - r,
+        stone.x + r, stone.y,
+        stone.x, stone.y + r,
+        stone.x - r, stone.y,
+      ])
+        .fill({ color: 0xfacc15, alpha })
+        .stroke({ color: 0xfff7cc, width: 1.5, alpha });
+    }
+
+    for (const mob of extras.mobs) {
+      if (!mob.alive) continue;
+      const color =
+        mob.kind === 'archon'
+          ? 0xc084fc
+          : mob.kind === 'warden'
+            ? 0xf43f5e
+            : 0x2dd4bf;
+      if (mob.telegraphUntil > 0) {
+        g.circle(mob.x, mob.y, mob.radius + 16)
+          .stroke({ color: 0xfbbf24, width: 2, alpha: 0.85 });
+      }
+      g.circle(mob.x, mob.y, mob.radius)
+        .fill({ color, alpha: 0.9 })
+        .stroke({ color: 0x0f172a, width: 2 });
+      const ratio = Math.max(0, Math.min(1, mob.hp / mob.maxHp));
+      g.rect(mob.x - mob.radius, mob.y - mob.radius - 12, mob.radius * 2, 4)
+        .fill({ color: 0x0f172a, alpha: 0.9 });
+      g.rect(mob.x - mob.radius, mob.y - mob.radius - 12, mob.radius * 2 * ratio, 4)
+        .fill({ color: 0xef4444 });
+    }
+
+    for (const projectile of extras.mobProjectiles) {
+      g.circle(projectile.x, projectile.y, Math.max(5, projectile.radius))
+        .fill({ color: 0xe879f9, alpha: 0.95 });
+    }
+
+    for (const hook of extras.hooks) {
+      g.circle(hook.x, hook.y, 7)
+        .fill({ color: 0x93c5fd, alpha: 0.95 })
+        .stroke({ color: 0xffffff, width: 1.5 });
+    }
+
+    for (const fuse of extras.fuses) {
+      const target = frame.players.find(
+        (player) => player.sessionId === String(fuse.targetId),
+      );
+      if (target !== undefined) {
+        g.circle(target.x, target.y, 28)
+          .stroke({ color: 0xf97316, width: 3, alpha: 0.9 });
+      }
+    }
   }
 
   screenToWorld(clientX: number, clientY: number): Vec2 {

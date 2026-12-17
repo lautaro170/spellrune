@@ -18,6 +18,8 @@
       </div>
       <p id="status" class="status">Connecting…</p>
     </header>
+    <canvas id="minimap" class="minimap" width="180" height="180" aria-label="Minimap"></canvas>
+    <div id="banner" class="banner" aria-live="polite"></div>
     <section class="hud hud--vitals" aria-label="Player vitals">
       <div class="vital">
         <span class="vital__label">HP</span>
@@ -29,10 +31,14 @@
         <div class="bar"><div id="stamina-fill" class="bar__fill bar__fill--stamina"></div></div>
         <span id="stamina-text" class="vital__value">—</span>
       </div>
+      <div class="loadout">
+        <div id="runes" class="runes"></div>
+        <div id="stones" class="stones"></div>
+      </div>
       <p id="spell-label" class="spell-label">Waiting for spawn</p>
     </section>
     <footer class="hud hud--bottom">
-      <p>WASD move · Mouse aim · LMB cast · Space dash</p>
+      <p>WASD move · Mouse aim · LMB / RMB cast · Space dash · 1–4 swap rune</p>
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

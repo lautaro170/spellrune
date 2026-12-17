@@ -4,9 +4,12 @@ import {
   INPUT_HELD,
   INPUT_PRESSED,
   ROOM_NAME,
+  RUNES,
   SERVER_MESSAGES,
   SIM_DT_SEC,
+  STARTER_MAP,
   type InputFrame,
+  type RuneId,
   type WelcomeMessage,
 } from '@spellrune/shared';
 import {
@@ -20,7 +23,11 @@ import {
   type ClientPlayerState,
   type ClientState,
 } from './net/state.js';
-import { SceneRenderer, type RenderPlayer } from './render/scene.js';
+import {
+  SceneRenderer,
+  type RenderExtras,
+  type RenderPlayer,
+} from './render/scene.js';
 import './style.css';
 
 const SERVER_URL =
@@ -32,7 +39,21 @@ interface InputState {
   pointerX: number;
   pointerY: number;
   lmbPressed: boolean;
+  rmbPressed: boolean;
   dashPressed: boolean;
+  swapSlot: number | null;
+}
+
+interface UiState {
+  phase: string;
+  connectedPlayers: number;
+  countdownSecondsLeft: number;
+  winnerId: number;
+  endReason: string;
+  simulationTime: number;
+  ascensionHolderId: number;
+  ascensionEndsAt: number;
+  archonWarning: boolean;
 }
 
 function requireElement<T extends Element>(selector: string): T {
@@ -51,6 +72,28 @@ async function bootstrap(): Promise<void> {
   const staminaFill = requireElement<HTMLDivElement>('#stamina-fill');
   const staminaText = requireElement<HTMLSpanElement>('#stamina-text');
   const spellLabel = requireElement<HTMLParagraphElement>('#spell-label');
+  const runesElement = requireElement<HTMLDivElement>('#runes');
+  const stonesElement = requireElement<HTMLDivElement>('#stones');
+  const bannerElement = requireElement<HTMLDivElement>('#banner');
+  const minimap = requireElement<HTMLCanvasElement>('#minimap');
+  const minimapContext = minimap.getContext('2d');
+
+  const runeSlots: HTMLDivElement[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'rune-slot rune-slot--empty';
+    slot.textContent = '—';
+    runesElement.appendChild(slot);
+    runeSlots.push(slot);
+  }
+  const stonePips: HTMLSpanElement[] = [];
+  for (const name of ['Sulfur', 'Mercury', 'Salt']) {
+    const pip = document.createElement('span');
+    pip.className = 'stone-pip';
+    pip.textContent = name;
+    stonesElement.appendChild(pip);
+    stonePips.push(pip);
+  }
 
   const renderer = await SceneRenderer.create(host);
   const interpolation = new InterpolationBuffer();
@@ -60,7 +103,20 @@ async function bootstrap(): Promise<void> {
     pointerX: window.innerWidth / 2,
     pointerY: window.innerHeight / 2,
     lmbPressed: false,
+    rmbPressed: false,
     dashPressed: false,
+    swapSlot: null,
+  };
+  const uiState: UiState = {
+    phase: 'waiting',
+    connectedPlayers: 0,
+    countdownSecondsLeft: 0,
+    winnerId: -1,
+    endReason: '',
+    simulationTime: 0,
+    ascensionHolderId: -1,
+    ascensionEndsAt: 0,
+    archonWarning: false,
   };
 
   bindInput(input);
@@ -80,9 +136,6 @@ async function bootstrap(): Promise<void> {
   let predictor: LocalPredictor | null = null;
   let localKey: string | null = null;
   let latestLocal: ClientPlayerState | null = null;
-  let latestPhase = 'playing';
-  let latestTick = 0;
-  let connectedPlayers = 0;
   let inputSeq = 0;
   let accumulator = 0;
 
@@ -91,12 +144,11 @@ async function bootstrap(): Promise<void> {
       `Connected to room ${message.roomId} at ${message.simulationTickHz} Hz`,
     );
   });
-  // Registering a listener suppresses the SDK's unhandled-message warning.
   room.onMessage('*', () => undefined);
 
   function updateHud(player: ClientPlayerState | null): void {
     statusElement.textContent = connected
-      ? `${latestPhase} · tick ${latestTick} · ${connectedPlayers} connected`
+      ? `${uiState.phase} · tick ${Math.floor(uiState.simulationTime * 30)} · ${uiState.connectedPlayers} seats`
       : 'Disconnected';
 
     if (player === null) {
@@ -104,7 +156,19 @@ async function bootstrap(): Promise<void> {
       staminaFill.style.width = '0%';
       hpText.textContent = '—';
       staminaText.textContent = '—';
-      spellLabel.textContent = 'Waiting for spawn';
+      spellLabel.textContent =
+        uiState.phase === 'waiting' || uiState.phase === 'countdown'
+          ? 'Waiting for players…'
+          : uiState.phase === 'ended'
+            ? 'Match ended'
+            : 'Spectating';
+      for (const slot of runeSlots) {
+        slot.textContent = '—';
+        slot.className = 'rune-slot rune-slot--empty';
+      }
+      for (const pip of stonePips) {
+        pip.className = 'stone-pip';
+      }
       return;
     }
 
@@ -120,14 +184,67 @@ async function bootstrap(): Promise<void> {
     hpText.textContent = `${Math.ceil(player.hp)} / ${Math.ceil(player.maxHp)}`;
     staminaText.textContent = `${Math.floor(player.stamina)} / ${Math.ceil(player.maxStamina)}`;
     spellLabel.textContent = player.alive
-      ? `${formatSpell(player.lmbSpellId)}${player.overloaded ? ' · OVERLOADED' : ''}`
+      ? `${formatSpell(player.lmbSpellId)} / ${formatSpell(player.rmbSpellId)}${player.overloaded ? ' · OVERLOADED' : ''}`
       : 'Respawning…';
+
+    const runeIds = [player.rune0, player.rune1, player.rune2, player.rune3];
+    runeSlots.forEach((slot, index) => {
+      const runeId = runeIds[index] ?? '';
+      if (runeId === '') {
+        slot.textContent = '—';
+        slot.className = 'rune-slot rune-slot--empty';
+      } else {
+        slot.textContent = RUNES[runeId as RuneId]?.name ?? runeId;
+        slot.className = 'rune-slot';
+      }
+    });
+    stonePips.forEach((pip, index) => {
+      pip.classList.toggle('stone-pip--held', (player.stonesMask & (1 << index)) !== 0);
+    });
+  }
+
+  function updateBanner(): void {
+    let text = '';
+    if (uiState.phase === 'waiting') {
+      text = `Waiting for players… (${uiState.connectedPlayers})`;
+    } else if (uiState.phase === 'countdown') {
+      text = `Match starts in ${Math.max(1, Math.ceil(uiState.countdownSecondsLeft))}s`;
+    } else if (uiState.phase === 'ended') {
+      if (uiState.winnerId === -1) {
+        text = 'DRAW';
+      } else if (localKey !== null && Number(localKey) === uiState.winnerId) {
+        text = `VICTORY — ${uiState.endReason}`;
+      } else {
+        text = `DEFEAT — ${uiState.endReason}`;
+      }
+    } else if (uiState.ascensionHolderId !== -1) {
+      const remaining = Math.max(
+        0,
+        Math.ceil(uiState.ascensionEndsAt - uiState.simulationTime),
+      );
+      const holding =
+        localKey !== null && Number(localKey) === uiState.ascensionHolderId;
+      text = `ASCENSION ${remaining}s${holding ? ' — HOLD THE STONE!' : ''}`;
+    } else if (uiState.phase === 'overtime') {
+      text = 'OVERTIME';
+    }
+    if (uiState.archonWarning) {
+      text = text === '' ? 'ARCHON INCOMING' : `${text} · ARCHON INCOMING`;
+    }
+    bannerElement.textContent = text;
+    bannerElement.classList.toggle('banner--visible', text !== '');
   }
 
   function handleState(state: ClientState): void {
-    latestTick = state.tick;
-    latestPhase = state.phase;
-    connectedPlayers = state.connectedPlayers;
+    uiState.phase = state.phase;
+    uiState.connectedPlayers = state.connectedPlayers;
+    uiState.countdownSecondsLeft = state.countdownSecondsLeft;
+    uiState.winnerId = state.winnerId;
+    uiState.endReason = state.endReason;
+    uiState.simulationTime = state.simulationTime;
+    uiState.ascensionHolderId = state.ascensionHolderId;
+    uiState.ascensionEndsAt = state.ascensionEndsAt;
+    uiState.archonWarning = state.archonWarning;
 
     const local = findLocalPlayer(state, room.sessionId);
     if (local !== null) {
@@ -147,10 +264,16 @@ async function bootstrap(): Promise<void> {
       } else {
         predictor.reconcile(snapshot, state.simulationTime);
       }
+      interpolation.push(extractSnapshot(state));
+    } else {
+      predictor = null;
+      localKey = null;
+      latestLocal = null;
+      interpolation.clear();
     }
 
-    interpolation.push(extractSnapshot(state));
     updateHud(latestLocal);
+    updateBanner();
   }
 
   room.onStateChange((rawState) => {
@@ -168,7 +291,6 @@ async function bootstrap(): Promise<void> {
     }
 
     const aim = renderer.screenToWorld(input.pointerX, input.pointerY);
-
     const forward = (input.keys.has('KeyD') ? 1 : 0) - (input.keys.has('KeyA') ? 1 : 0);
     const strafe = (input.keys.has('KeyS') ? 1 : 0) - (input.keys.has('KeyW') ? 1 : 0);
     const heldMask =
@@ -176,6 +298,7 @@ async function bootstrap(): Promise<void> {
       (input.keys.has('Space') ? INPUT_HELD.DASH : 0);
     const pressedMask =
       (input.lmbPressed ? INPUT_PRESSED.LMB : 0) |
+      (input.rmbPressed ? INPUT_PRESSED.RMB : 0) |
       (input.dashPressed ? INPUT_PRESSED.DASH : 0);
 
     const frame: InputFrame = {
@@ -186,15 +309,70 @@ async function bootstrap(): Promise<void> {
       moveY: strafe,
       aimX: aim.x,
       aimY: aim.y,
-      swapSlot: null,
+      swapSlot: input.swapSlot as 0 | 1 | 2 | 3 | null,
     };
     inputSeq += 1;
     input.lmbPressed = false;
+    input.rmbPressed = false;
     input.dashPressed = false;
+    input.swapSlot = null;
 
     room.send(CLIENT_MESSAGES.INPUT, frame);
     if (predictor !== null && localKey !== null) {
       predictor.addInput(frame);
+    }
+  }
+
+  function drawMinimap(
+    players: readonly RenderPlayer[],
+    extras: RenderExtras,
+  ): void {
+    if (minimapContext === null) return;
+    const width = minimap.width;
+    const height = minimap.height;
+    minimapContext.clearRect(0, 0, width, height);
+    const scale = Math.min(width, height) / (2 * 5600);
+    const toX = (x: number) => width / 2 + x * scale;
+    const toY = (y: number) => height / 2 + y * scale;
+
+    minimapContext.beginPath();
+    STARTER_MAP.bounds.forEach((point, index) => {
+      const px = toX(point.x);
+      const py = toY(point.y);
+      if (index === 0) minimapContext.moveTo(px, py);
+      else minimapContext.lineTo(px, py);
+    });
+    minimapContext.closePath();
+    minimapContext.fillStyle = 'rgba(11, 23, 48, 0.9)';
+    minimapContext.fill();
+    minimapContext.strokeStyle = 'rgba(59, 130, 246, 0.7)';
+    minimapContext.lineWidth = 1.5;
+    minimapContext.stroke();
+
+    for (const mob of extras.mobs) {
+      if (!mob.alive) continue;
+      minimapContext.fillStyle =
+        mob.kind === 'archon'
+          ? '#c084fc'
+          : mob.kind === 'warden'
+            ? '#f43f5e'
+            : '#2dd4bf';
+      minimapContext.beginPath();
+      minimapContext.arc(toX(mob.x), toY(mob.y), 2, 0, Math.PI * 2);
+      minimapContext.fill();
+    }
+    for (const stone of extras.stones) {
+      minimapContext.fillStyle =
+        stone.state === 'sealed' ? 'rgba(250, 204, 21, 0.4)' : '#facc15';
+      minimapContext.beginPath();
+      minimapContext.arc(toX(stone.x), toY(stone.y), 4, 0, Math.PI * 2);
+      minimapContext.fill();
+    }
+    for (const player of players) {
+      minimapContext.fillStyle = player.local ? '#53d6ff' : '#f97316';
+      minimapContext.beginPath();
+      minimapContext.arc(toX(player.x), toY(player.y), 3, 0, Math.PI * 2);
+      minimapContext.fill();
     }
   }
 
@@ -221,7 +399,9 @@ async function bootstrap(): Promise<void> {
       camera,
       players,
       projectiles: sampled.projectiles,
+      extras: sampled.extras,
     });
+    drawMinimap(players, sampled.extras);
   }
 
   renderer.app.ticker.add((ticker) => {
@@ -245,6 +425,12 @@ function bindInput(input: InputState): void {
       input.dashPressed = true;
       event.preventDefault();
     }
+    if (event.code.startsWith('Digit')) {
+      const digit = Number(event.code.slice(5));
+      if (digit >= 1 && digit <= 4) {
+        input.swapSlot = digit - 1;
+      }
+    }
   });
   window.addEventListener('keyup', (event) => {
     input.keys.delete(event.code);
@@ -261,6 +447,8 @@ function bindInput(input: InputState): void {
     if (event.button === 0) {
       input.mouseDown = true;
       input.lmbPressed = true;
+    } else if (event.button === 2) {
+      input.rmbPressed = true;
     }
   });
   window.addEventListener('pointerup', (event) => {

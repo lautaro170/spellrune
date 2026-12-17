@@ -1,4 +1,16 @@
-import type { RenderPlayer, RenderProjectile } from '../render/scene.js';
+import type {
+  RenderDrop,
+  RenderExtras,
+  RenderFuse,
+  RenderHook,
+  RenderMob,
+  RenderMobProjectile,
+  RenderPlayer,
+  RenderProjectile,
+  RenderPuddle,
+  RenderStone,
+  RenderWall,
+} from '../render/scene.js';
 
 export const INTERPOLATION_DELAY_SEC = 0.1;
 
@@ -18,9 +30,15 @@ export interface ClientPlayerState {
   readonly alive: boolean;
   readonly overloaded: boolean;
   readonly lmbSpellId: string;
+  readonly rmbSpellId: string;
+  readonly rune0: string;
+  readonly rune1: string;
+  readonly rune2: string;
+  readonly rune3: string;
   readonly respawnAt: number;
   readonly protectedUntil: number;
   readonly lastProcessedSeq: number;
+  readonly stonesMask: number;
 }
 
 export interface ClientProjectileState {
@@ -31,13 +49,81 @@ export interface ClientProjectileState {
   readonly radius: number;
 }
 
+export interface ClientMobState {
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly radius: number;
+  readonly alive: boolean;
+  readonly state: string;
+  readonly telegraphUntil: number;
+}
+
+export interface ClientWallState {
+  readonly x: number;
+  readonly y: number;
+  readonly rotation: number;
+}
+
+export interface ClientDropState {
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface ClientPuddleState {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface ClientFuseState {
+  readonly targetId: number;
+}
+
+export interface ClientHookState {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface ClientMobProjectileState {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface ClientStoneState {
+  readonly stoneId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly state: string;
+  readonly holderId: number;
+}
+
 export interface ClientState {
   readonly tick: number;
   readonly simulationTime: number;
   readonly phase: string;
   readonly connectedPlayers: number;
+  readonly countdownSecondsLeft: number;
+  readonly winnerId: number;
+  readonly endReason: string;
+  readonly ascensionHolderId: number;
+  readonly ascensionEndsAt: number;
+  readonly archonWarning: boolean;
   readonly players: ClientMap<ClientPlayerState>;
   readonly projectiles: ClientMap<ClientProjectileState>;
+  readonly mobs: ClientMap<ClientMobState>;
+  readonly walls: ClientMap<ClientWallState>;
+  readonly drops: ClientMap<ClientDropState>;
+  readonly puddles: ClientMap<ClientPuddleState>;
+  readonly fuses: ClientMap<ClientFuseState>;
+  readonly hooks: ClientMap<ClientHookState>;
+  readonly mobProjectiles: ClientMap<ClientMobProjectileState>;
+  readonly stones: { forEach(callback: (value: ClientStoneState) => void): void };
 }
 
 export interface PlayerSample {
@@ -60,7 +146,19 @@ export interface StateSnapshot {
   readonly simulationTime: number;
   readonly players: ReadonlyMap<string, PlayerSample>;
   readonly projectiles: ReadonlyMap<string, ProjectileSample>;
+  readonly extras?: RenderExtras;
 }
+
+const EMPTY_EXTRAS: RenderExtras = {
+  mobs: [],
+  walls: [],
+  drops: [],
+  puddles: [],
+  stones: [],
+  fuses: [],
+  hooks: [],
+  mobProjectiles: [],
+};
 
 export function findLocalPlayer(
   state: ClientState,
@@ -97,11 +195,79 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
     });
   });
 
+  const mobs: RenderMob[] = [];
+  state.mobs?.forEach((mob, key) => {
+    mobs.push({
+      id: key,
+      kind: mob.kind,
+      x: mob.x,
+      y: mob.y,
+      hp: mob.hp,
+      maxHp: mob.maxHp,
+      radius: mob.radius,
+      alive: mob.alive,
+      state: mob.state,
+      telegraphUntil: mob.telegraphUntil,
+    });
+  });
+  const walls: RenderWall[] = [];
+  state.walls?.forEach((wall) => {
+    walls.push({ x: wall.x, y: wall.y, rotation: wall.rotation });
+  });
+  const drops: RenderDrop[] = [];
+  state.drops?.forEach((drop) => {
+    drops.push({
+      kind: drop.kind,
+      x: drop.x,
+      y: drop.y,
+      radius: drop.radius,
+    });
+  });
+  const puddles: RenderPuddle[] = [];
+  state.puddles?.forEach((puddle) => {
+    puddles.push({ x: puddle.x, y: puddle.y, radius: puddle.radius });
+  });
+  const stones: RenderStone[] = [];
+  state.stones?.forEach((stone) => {
+    stones.push({
+      stoneId: stone.stoneId,
+      x: stone.x,
+      y: stone.y,
+      state: stone.state,
+    });
+  });
+  const fuses: RenderFuse[] = [];
+  state.fuses?.forEach((fuse) => {
+    fuses.push({ targetId: fuse.targetId });
+  });
+  const hooks: RenderHook[] = [];
+  state.hooks?.forEach((hook) => {
+    hooks.push({ x: hook.x, y: hook.y });
+  });
+  const mobProjectiles: RenderMobProjectile[] = [];
+  state.mobProjectiles?.forEach((projectile) => {
+    mobProjectiles.push({
+      x: projectile.x,
+      y: projectile.y,
+      radius: projectile.radius,
+    });
+  });
+
   return {
     tick: state.tick,
     simulationTime: state.simulationTime,
     players,
     projectiles,
+    extras: {
+      mobs,
+      walls,
+      drops,
+      puddles,
+      stones,
+      fuses,
+      hooks,
+      mobProjectiles,
+    },
   };
 }
 
@@ -126,12 +292,20 @@ export class InterpolationBuffer {
     return this.snapshots[this.snapshots.length - 1] ?? null;
   }
 
+  clear(): void {
+    this.snapshots.length = 0;
+  }
+
   sample(
     localPlayerKey: string | null,
-  ): { players: RenderPlayer[]; projectiles: RenderProjectile[] } {
+  ): {
+    players: RenderPlayer[];
+    projectiles: RenderProjectile[];
+    extras: RenderExtras;
+  } {
     const latest = this.latest;
     if (latest === null) {
-      return { players: [], projectiles: [] };
+      return { players: [], projectiles: [], extras: EMPTY_EXTRAS };
     }
     const renderTime = latest.simulationTime - INTERPOLATION_DELAY_SEC;
     let older = this.snapshots[0] ?? latest;
@@ -202,6 +376,10 @@ export class InterpolationBuffer {
       });
     }
 
-    return { players, projectiles };
+    return {
+      players,
+      projectiles,
+      extras: latest.extras ?? EMPTY_EXTRAS,
+    };
   }
 }
