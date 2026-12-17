@@ -201,7 +201,8 @@ export function handleMobDeath(
     }
     if (!state.firstKillDone) {
       state.firstKillDone = true;
-      world.unsealedSanctums.add(mob.sanctumIndex);
+      const sanctum = world.mapData.sanctums[mob.sanctumIndex];
+      world.unsealStone(mob.sanctumIndex, sanctum?.altar ?? position);
       world.spawnGeneratedDrop(2, position);
     } else {
       const tier =

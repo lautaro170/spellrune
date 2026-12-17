@@ -61,17 +61,26 @@ function snapshotProjectiles(state) {
 }
 
 const clientA = new Client(endpoint);
+const clientB = new Client(endpoint);
 const roomA = await clientA.joinOrCreate('arena');
 roomA.onMessage('welcome', () => undefined);
+const roomB = await clientB.joinOrCreate('arena');
+roomB.onMessage('welcome', () => undefined);
+
 await waitFor(
-  () => roomA.state !== undefined && roomA.state.tick > 0,
-  5000,
-  'room A state',
+  () => roomA.state !== undefined && roomA.state.phase === 'playing',
+  20_000,
+  'match start',
 );
 await waitFor(
   () => findLocalPlayer(roomA.state, roomA.sessionId) !== null,
   5000,
   'local player A',
+);
+await waitFor(
+  () => findLocalPlayer(roomB.state, roomB.sessionId) !== null,
+  5000,
+  'local player B',
 );
 
 let seq = 0;
@@ -105,17 +114,7 @@ if (projectilesSeen === 0 && localA().stamina >= localA().maxStamina) {
   throw new Error('LMB cast did not spend stamina or create projectiles');
 }
 
-// A second client spawns far away; AOI must not expose it to client A.
-const clientB = new Client(endpoint);
-const roomB = await clientB.joinOrCreate('arena');
-roomB.onMessage('welcome', () => undefined);
-await waitFor(
-  () => roomB.state !== undefined && findLocalPlayer(roomB.state, roomB.sessionId) !== null,
-  5000,
-  'local player B',
-);
-await sleep(250);
-
+// B spawned far away; AOI must not expose it to client A.
 const visibleToA = snapshotPlayers(roomA.state);
 const exposedB = visibleToA.some((player) => player.sessionId === roomB.sessionId);
 const leakedB = JSON.stringify(roomA.state.toJSON?.() ?? {}).includes(roomB.sessionId);
@@ -127,6 +126,7 @@ console.log(
   JSON.stringify(
     {
       roomId: roomA.roomId,
+      phase: roomA.state.phase,
       moved: { from: start, to: afterMove },
       lastProcessedSeq: localA().lastProcessedSeq,
       projectilesSeen,

@@ -1,4 +1,5 @@
 import {
+  ASCENSION_DURATION_SEC,
   BASE_STATS,
   COMBAT,
   INPUT_HELD,
@@ -9,6 +10,7 @@ import {
   SIM_DT_SEC,
   RUNE_TUNING,
   STARTER_MAP,
+  STONE_IDS,
   VITALITY_SPARK,
   WORLD,
   add,
@@ -25,6 +27,7 @@ import {
   type InputFrame,
   type LmbSpellId,
   type MapData,
+  type MatchEndReason,
   type RmbSpellId,
   type RuneTier,
   type StoneId,
@@ -139,6 +142,11 @@ export class World {
 
   tick = 0;
   now = 0;
+  ascension: { readonly holderId: number; readonly endsAt: number } | null =
+    null;
+  matchEnded = false;
+  winnerId: number | null = null;
+  endReason: MatchEndReason | null = null;
 
   private nextPlayerId = 1;
   private nextProjectileId = 1;
@@ -338,7 +346,7 @@ export class World {
 
   enqueueInput(playerId: number, frame: InputFrame): boolean {
     const player = this.mustGetPlayer(playerId);
-    if (frame.seq <= player.lastQueuedSeq) {
+    if (!player.connected || frame.seq <= player.lastQueuedSeq) {
       return false;
     }
     if (player.inputQueue.length >= MAX_INPUT_QUEUE) {
@@ -387,6 +395,180 @@ export class World {
     const id = this.nextDropId;
     this.nextDropId += 1;
     return id;
+  }
+
+  // -------------------------------------------------------------------------
+  // Philosopher's Stone, Ascension, match end, and disconnect/eliminate
+  // -------------------------------------------------------------------------
+
+  unsealStone(sanctumIndex: number, position: Vec2): GroundDropSim | null {
+    const stoneId = STONE_IDS[sanctumIndex];
+    if (stoneId === undefined || this.unsealedSanctums.has(sanctumIndex)) {
+      return null;
+    }
+    this.unsealedSanctums.add(sanctumIndex);
+    const dropId = this.allocateDropId();
+    return this.createDrop(
+      dropId,
+      'stone',
+      null,
+      stoneId,
+      position,
+      16,
+      null,
+    );
+  }
+
+  private isAllThreeStones(player: PlayerSim): boolean {
+    return STONE_IDS.every((stoneId) => player.stones.has(stoneId));
+  }
+
+  private startAscensionIfEligible(player: PlayerSim): void {
+    if (
+      player.alive &&
+      this.ascension === null &&
+      this.isAllThreeStones(player)
+    ) {
+      this.ascension = {
+        holderId: player.id,
+        endsAt: this.now + ASCENSION_DURATION_SEC,
+      };
+    }
+  }
+
+  private dropCarriedStones(player: PlayerSim): void {
+    const carried = STONE_IDS.filter((stoneId) => player.stones.has(stoneId));
+    if (carried.length === 0) {
+      return;
+    }
+    if (this.ascension?.holderId === player.id) {
+      this.ascension = null;
+    }
+    for (const stoneId of carried) {
+      player.stones.delete(stoneId);
+    }
+    recomputeStats(player);
+
+    const deathPosition: Vec2 = { x: player.x, y: player.y };
+    const dynamic = this.dynamicColliders();
+    if (carried.length === STONE_IDS.length) {
+      const baseAngle = this.rng.next() * Math.PI * 2;
+      const scatterRadius = 140;
+      const searchRadius = 240;
+      carried.forEach((stoneId, index) => {
+        const nominal = add(
+          deathPosition,
+          fromAngle(baseAngle + (index * Math.PI * 2) / 3, scatterRadius),
+        );
+        const landing =
+          findNearestOpenFloor(this.mapData, nominal, 16, dynamic, {
+            maxDistance: searchRadius,
+            step: 8,
+          }) ??
+          findNearestOpenFloor(this.mapData, deathPosition, 16, dynamic, {
+            maxDistance: 220,
+            step: 8,
+          }) ??
+          deathPosition;
+        const dropId = this.allocateDropId();
+        this.createDrop(dropId, 'stone', null, stoneId, landing, 16, null);
+      });
+      return;
+    }
+
+    for (const stoneId of carried) {
+      const dropId = this.allocateDropId();
+      this.createDrop(dropId, 'stone', null, stoneId, deathPosition, 16, null);
+    }
+  }
+
+  private evaluateAscension(): void {
+    if (this.matchEnded || this.ascension === null) {
+      return;
+    }
+    const holder = this.players.get(this.ascension.holderId);
+    if (
+      holder === undefined ||
+      !holder.alive ||
+      !this.isAllThreeStones(holder)
+    ) {
+      this.ascension = null;
+      return;
+    }
+    if (this.now + TIME_EPSILON >= this.ascension.endsAt) {
+      this.endMatch(holder.id, 'ascension');
+    }
+  }
+
+  endMatch(winnerId: number | null, reason: MatchEndReason): void {
+    if (this.matchEnded) {
+      return;
+    }
+    this.matchEnded = true;
+    this.winnerId = winnerId;
+    this.endReason = reason;
+  }
+
+  /**
+   * Ends the match if at most one live seat remains. A seat in its reconnect
+   * window still counts as live. Returns true when this call ended the match.
+   */
+  evaluateConnectionEnd(): boolean {
+    if (this.matchEnded) {
+      return false;
+    }
+    const live = [...this.players.values()];
+    if (live.length <= 1) {
+      const winner = live[0]?.id ?? null;
+      this.endMatch(winner, winner === null ? 'no-players' : 'last-connected');
+      return true;
+    }
+    return false;
+  }
+
+  /** Disconnect runs the normal death pipeline immediately, keeping the seat. */
+  disconnectPlayer(playerId: number): void {
+    const player = this.players.get(playerId);
+    if (player === undefined) {
+      return;
+    }
+    player.connected = false;
+    player.counterUntil = 0;
+    player.counterInvulnerableUntil = 0;
+    player.pullSourceId = null;
+    player.pullTimeLeft = 0;
+    if (player.alive) {
+      player.hp = 0;
+      this.killPlayer(player);
+    }
+    player.inputQueue = [];
+    player.lastProcessedSeq = Math.max(
+      player.lastProcessedSeq,
+      player.lastQueuedSeq,
+    );
+  }
+
+  reconnectPlayer(playerId: number): boolean {
+    const player = this.players.get(playerId);
+    if (player === undefined || player.connected) {
+      return false;
+    }
+    player.connected = true;
+    return true;
+  }
+
+  /** Removes a seat for good (disconnect window expiry or consented leave). */
+  eliminatePlayer(playerId: number): void {
+    const player = this.players.get(playerId);
+    if (player === undefined) {
+      return;
+    }
+    player.connected = false;
+    if (player.alive) {
+      player.hp = 0;
+      this.killPlayer(player);
+    }
+    this.removePlayer(playerId);
   }
 
   // -------------------------------------------------------------------------
@@ -729,13 +911,23 @@ export class World {
       .sort((a, b) => a.id - b.id);
 
     for (const drop of orderedDrops) {
-      if (!this.drops.has(drop.id) || drop.kind === 'stone') {
+      if (!this.drops.has(drop.id)) {
         continue;
       }
       for (const player of orderedPlayers) {
         const distance = Math.hypot(player.x - drop.x, player.y - drop.y);
         if (distance > player.stats.radius + drop.radius + TIME_EPSILON) {
           continue;
+        }
+        if (drop.kind === 'stone') {
+          if (drop.stoneId === null || player.stones.has(drop.stoneId)) {
+            continue;
+          }
+          player.stones.add(drop.stoneId);
+          this.drops.delete(drop.id);
+          recomputeStats(player);
+          this.startAscensionIfEligible(player);
+          break;
         }
         if (drop.kind === 'rune') {
           if (drop.runeId === null) break;
@@ -882,6 +1074,9 @@ export class World {
     if (Math.abs(dt - SIM_DT_SEC) > 1e-6) {
       throw new RangeError('World.step requires the fixed simulation timestep');
     }
+    if (this.matchEnded) {
+      return;
+    }
 
     // 1. Clock and timers.
     this.tick += 1;
@@ -917,6 +1112,7 @@ export class World {
       const player = this.players.get(id);
       if (
         player !== undefined &&
+        player.connected &&
         !player.alive &&
         player.respawnAt !== null &&
         this.now + TIME_EPSILON >= player.respawnAt
@@ -926,6 +1122,7 @@ export class World {
     }
 
     this.processPickups();
+    this.evaluateAscension();
   }
 
   private expireTimedObjects(): void {
@@ -1388,6 +1585,7 @@ export class World {
       }
     }
     this.dropDeathRewards(player, killer);
+    this.dropCarriedStones(player);
 
     let delay: number;
     if (this.now < MATCH_STANDARD_PHASE_SEC) {

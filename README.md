@@ -17,6 +17,14 @@ npm run dev
 - Client (Vite): http://localhost:5173
 - Server (Colyseus): ws://localhost:2567
 
+Server environment variables for local/online testing:
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `PORT` | `2567` | Colyseus HTTP/WebSocket port |
+| `ARENA_MIN_PLAYERS` | `8` in production, `2` otherwise | Seats required before the lobby countdown starts |
+| `ARENA_COUNTDOWN_SECONDS` | `10` | Lobby countdown duration (`0` starts immediately) |
+
 Other commands:
 
 | Command | Purpose |
@@ -48,7 +56,7 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Milestones M0–M8 are implemented and committed (see `git log` and `plan.md`):
+Milestones M0–M9 are implemented and committed (see `git log` and `plan.md`):
 
 - **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
 - **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
@@ -64,4 +72,6 @@ Milestones M0–M8 are implemented and committed (see `git log` and `plan.md`):
 
 - **M8 map and PvE:** Mana Wisp camps with full-clear drops and 45 s respawns, Sanctum Wardens with ring/dash-slam telegraphs, first-kill unseal flag, Tier 2 drops and 150 s respawns, Central Archon with timed warning, death-based reschedule, Tier 3 + Tier 2 drops, mob projectiles against players and walls, player projectiles/explosions/puddles against mobs, and leash-reset healing.
 
-Not implemented yet: full session/Stone lifecycle (M9) and feature-complete client/hardening (M10–M11). Continue with `plan.md`.
+- **M9 match lifecycle and Stones:** waiting/countdown/playing/overtime/ended room FSM with configurable minimum players, automatic/expiring countdown, spectators, disconnect-as-death with 60 s reconnect reservation, elimination and rune return, Stone unseal/pickup buffs, all-piece drop/scatter, Ascension countdown/cancellation/win, and last-seat/no-player end conditions with result hold and rematch reset.
+
+Not implemented yet: feature-complete client (M10) and hardening (M11). Continue with `plan.md`.

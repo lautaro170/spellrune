@@ -102,7 +102,13 @@ describe('Sanctum Warden', () => {
       world.now + PVE.wardenRespawnSec,
       4,
     );
-    const firstDrop = [...world.drops.values()][0];
+    const stoneDrop = [...world.drops.values()].find(
+      (drop) => drop.kind === 'stone',
+    );
+    expect(stoneDrop?.stoneId).toBe('sulfur');
+    const firstDrop = [...world.drops.values()].find(
+      (drop) => drop.kind === 'rune',
+    );
     expect(firstDrop?.kind).toBe('rune');
     if (firstDrop?.runeId !== null && firstDrop?.runeId !== undefined) {
       expect(RUNES[firstDrop.runeId].tier).toBe(2);
@@ -118,7 +124,9 @@ describe('Sanctum Warden', () => {
 
     world.drops.clear();
     world.applyDamageToMob(warden.id, 10_000);
-    const laterDrop = [...world.drops.values()][0];
+    const laterDrop = [...world.drops.values()].find(
+      (drop) => drop.kind === 'rune',
+    );
     expect(laterDrop?.kind).toBe('rune');
     if (laterDrop?.runeId !== null && laterDrop?.runeId !== undefined) {
       expect([2, 3]).toContain(RUNES[laterDrop.runeId].tier);

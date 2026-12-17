@@ -21,6 +21,7 @@ export const PlayerSchema = schema(
     respawnAt: t.number().view(),
     protectedUntil: t.number().view(),
     lastProcessedSeq: t.int32().view(),
+    stonesMask: t.uint8().view(),
   },
   'PlayerSchema',
 );
@@ -52,6 +53,9 @@ export const ArenaState = schema(
     simulationTime: t.number(),
     phase: t.string(),
     connectedPlayers: t.uint8(),
+    countdownSecondsLeft: t.number(),
+    winnerId: t.int32(),
+    endReason: t.string(),
     players: t.map(PlayerSchema).view(),
     projectiles: t.map(ProjectileSchema).view(),
   },
