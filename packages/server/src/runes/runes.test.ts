@@ -1,0 +1,228 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BASE_STATS,
+  INPUT_PRESSED,
+  SIM_DT_SEC,
+  STARTER_MAP,
+  createCollider,
+  makeObbVertices,
+  vec,
+  type InputFrame,
+  type MapData,
+} from '@spellrune/shared';
+import { World } from '../sim/World.js';
+import { tryConsumeIcd } from './registry.js';
+
+const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [] };
+
+function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
+  return {
+    seq,
+    heldMask: 0,
+    pressedMask: 0,
+    moveX: 0,
+    moveY: 0,
+    aimX: 0,
+    aimY: 0,
+    swapSlot: null,
+    ...overrides,
+  };
+}
+
+function stepMany(world: World, ticks: number): void {
+  for (let i = 0; i < ticks; i += 1) {
+    world.step(SIM_DT_SEC);
+  }
+}
+
+function castLmb(
+  world: World,
+  playerId: number,
+  aimX: number,
+  aimY: number,
+  seq = 0,
+): void {
+  world.enqueueInput(
+    playerId,
+    input(seq, {
+      pressedMask: INPUT_PRESSED.LMB,
+      aimX,
+      aimY,
+    }),
+  );
+  world.step();
+}
+
+function firstProjectile(world: World) {
+  const projectile = [...world.projectiles.values()][0];
+  expect(projectile).toBeDefined();
+  return projectile;
+}
+
+describe('Tier 1 stat runes', () => {
+  it('applies and reverses dash, regeneration, vision, and Glass Archmage stats', () => {
+    const world = new World({ seed: 1, mapData: OPEN_MAP });
+    const player = world.addPlayer('p', { x: 0, y: 0 });
+
+    expect(world.grantRune(player.id, 'long-dash')).toBe(true);
+    expect(world.grantRune(player.id, 'efficient-dash')).toBe(true);
+    expect(world.grantRune(player.id, 'second-wind')).toBe(true);
+    expect(world.grantRune(player.id, 'hawk-eye')).toBe(true);
+
+    expect(player.stats.dashDistance).toBeCloseTo(
+      BASE_STATS.dashDistance * 1.4,
+      6,
+    );
+    expect(player.stats.dashStaminaCost).toBeCloseTo(
+      BASE_STATS.dashStaminaCost * 0.5,
+      6,
+    );
+    expect(player.stats.dashCooldownSec).toBeCloseTo(
+      BASE_STATS.dashCooldownSec * 0.5,
+      6,
+    );
+    expect(player.stats.staminaRegenDelaySec).toBeCloseTo(
+      BASE_STATS.staminaRegenDelaySec * 0.5,
+      6,
+    );
+    expect(player.stats.oocDelaySec).toBeCloseTo(BASE_STATS.oocDelaySec * 0.5, 6);
+    expect(player.stats.visionMultiplier).toBeCloseTo(1.25, 6);
+
+    world.returnEquippedRunes(player);
+    expect(player.stats.dashDistance).toBe(BASE_STATS.dashDistance);
+    expect(player.stats.dashStaminaCost).toBe(BASE_STATS.dashStaminaCost);
+    expect(player.stats.dashCooldownSec).toBe(BASE_STATS.dashCooldownSec);
+    expect(player.stats.visionMultiplier).toBe(1);
+    expect(world.runePool.availableCount()).toBe(22);
+
+    expect(world.grantRune(player.id, 'glass-archmage')).toBe(true);
+    expect(player.maxHp).toBe(50);
+    expect(player.hp).toBe(50);
+    expect(player.stats.lmbDamageMultiplier).toBeCloseTo(2, 6);
+    expect(player.stats.projectileSizeMultiplier).toBeCloseTo(2, 6);
+    world.returnEquippedRunes(player);
+    expect(player.maxHp).toBe(100);
+    expect(player.hp).toBe(100);
+    expect(world.runePool.availableCount()).toBe(22);
+  });
+});
+
+describe('centralized ICD gate', () => {
+  it('rejects triggers before the cooldown expires and accepts after it', () => {
+    const world = new World({ seed: 1, mapData: OPEN_MAP });
+    const player = world.addPlayer('p', { x: 0, y: 0 });
+    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.0)).toBe(true);
+    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.3)).toBe(false);
+    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.5)).toBe(true);
+  });
+});
+
+describe('Tier 1 cast runes', () => {
+  it("applies Sniper's Lens and Heavy Shot snapshot modifiers", () => {
+    const sniperWorld = new World({ seed: 1, mapData: OPEN_MAP });
+    const sniper = sniperWorld.addPlayer('s', { x: 0, y: 0 });
+    sniperWorld.grantRune(sniper.id, 'snipers-lens');
+    castLmb(sniperWorld, sniper.id, 1000, 0);
+    const sniperShot = firstProjectile(sniperWorld);
+    expect(sniperShot.snapshot.speed).toBeCloseTo(720 * 1.4, 6);
+    expect(sniperShot.snapshot.maxRange).toBeCloseTo(700 * 1.4, 5);
+    expect(sniperShot.snapshot.radius).toBeCloseTo(10 * 0.75, 6);
+    expect(sniperShot.snapshot.damage).toBe(18);
+
+    const heavyWorld = new World({ seed: 1, mapData: OPEN_MAP });
+    const heavy = heavyWorld.addPlayer('h', { x: 0, y: 0 });
+    heavyWorld.grantRune(heavy.id, 'heavy-shot');
+    castLmb(heavyWorld, heavy.id, 1000, 0);
+    const heavyShot = firstProjectile(heavyWorld);
+    expect(heavyShot.snapshot.speed).toBeCloseTo(720 * 0.75, 6);
+    expect(heavyShot.snapshot.damage).toBeCloseTo(18 * 1.2, 6);
+    expect(heavyShot.snapshot.knockback).toBeCloseTo(60 * 1.5, 6);
+    expect(heavyShot.snapshot.radius).toBe(10);
+  });
+
+  it('Boomerang + Cinder Bomb returns to its origin, skips outbound detonation, and detonates at origin', () => {
+    const world = new World({ seed: 1, mapData: OPEN_MAP });
+    const caster = world.addPlayer('caster', { x: 0, y: 0 });
+    const nearOrigin = world.addPlayer('near', { x: 0, y: 130 });
+    const beyondRange = world.addPlayer('far', { x: 580, y: 80 });
+    world.setLmbSpell(caster.id, 'cinder-bomb');
+    world.grantRune(caster.id, 'boomerang-arc');
+
+    castLmb(world, caster.id, 1000, 0);
+    stepMany(world, 40); // past outbound max range, before return completes
+    expect(beyondRange.hp).toBe(100);
+    expect(world.projectiles.size).toBe(1);
+
+    stepMany(world, 60);
+    expect(nearOrigin.hp).toBe(70);
+    expect(beyondRange.hp).toBe(100);
+    expect(world.projectiles.size).toBe(0);
+  });
+
+  it('Ricochet bounces once and adds +20% direct damage on the bounce', () => {
+    const wall = createCollider(
+      'bounce-wall',
+      'pillar',
+      makeObbVertices(vec(300, 0), 12, 100, 0),
+    );
+    const map: MapData = { ...STARTER_MAP, colliders: [wall] };
+    const world = new World({ seed: 1, mapData: map });
+    const attacker = world.addPlayer('attacker', { x: 0, y: 0 });
+    const target = world.addPlayer('target', { x: -150, y: 0 });
+    world.grantRune(attacker.id, 'ricochet');
+
+    castLmb(world, attacker.id, 1000, 0);
+    stepMany(world, 40);
+
+    expect(target.hp).toBeCloseTo(100 - 18 * 1.2, 5);
+    expect(world.projectiles.size).toBe(0);
+  });
+
+  it('Phase Stride dashes through thin walls to the far edge while thick walls still clamp', () => {
+    const thinWall = createCollider(
+      'thin-wall',
+      'sanctum-wall',
+      makeObbVertices(vec(200, 0), 100, 12, Math.PI / 2),
+    );
+    const thinMap: MapData = { ...STARTER_MAP, colliders: [thinWall] };
+    const thinWorld = new World({ seed: 1, mapData: thinMap });
+    const strider = thinWorld.addPlayer('strider', { x: 0, y: 0 });
+    thinWorld.grantRune(strider.id, 'phase-stride');
+    thinWorld.enqueueInput(
+      strider.id,
+      input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 1000, aimY: 0 }),
+    );
+    thinWorld.step();
+    expect(strider.x).toBeGreaterThanOrEqual(212 + 20 - 0.01);
+
+    const thickWall = createCollider(
+      'thick-wall',
+      'pillar',
+      makeObbVertices(vec(200, 0), 40, 30, 0),
+    );
+    const thickMap: MapData = { ...STARTER_MAP, colliders: [thickWall] };
+    const thickWorld = new World({ seed: 1, mapData: thickMap });
+    const blocked = thickWorld.addPlayer('blocked', { x: 0, y: 0 });
+    thickWorld.grantRune(blocked.id, 'phase-stride');
+    thickWorld.enqueueInput(
+      blocked.id,
+      input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 1000, aimY: 0 }),
+    );
+    thickWorld.step();
+    expect(blocked.x).toBeLessThanOrEqual(160 - 20 + 0.01);
+  });
+
+  it('Vampiric Spark heals a fraction of actual damage and respects its ICD', () => {
+    const world = new World({ seed: 1, mapData: OPEN_MAP });
+    const attacker = world.addPlayer('attacker', { x: 0, y: 0 });
+    const target = world.addPlayer('target', { x: 200, y: 0 });
+    attacker.hp = 50;
+    attacker.lastDamageAt = world.now;
+    world.grantRune(attacker.id, 'vampiric-spark');
+
+    castLmb(world, attacker.id, 1000, 0);
+    stepMany(world, 20);
+    expect(target.hp).toBe(82);
+    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.2, 5);
+  });
+});

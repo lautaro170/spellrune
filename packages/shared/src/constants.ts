@@ -43,6 +43,74 @@ export const BASE_STATS = {
   respawnReusePenalty: 300,
 } as const;
 
+export const RUNE_TUNING = {
+  boomerangArc: { returnSpeedMultiplier: 1.0 },
+  ricochet: { maxBounces: 2, damageBonusPerBounce: 0.2 },
+  phaseStride: { thinWallMaxThickness: 32 },
+  vampiricSpark: { healFraction: 0.2, icdSec: 0.5 },
+  longDash: { dashDistanceMultiplier: 1.4 },
+  efficientDash: {
+    dashStaminaCostMultiplier: 0.5,
+    dashCooldownMultiplier: 0.5,
+  },
+  snipersLens: {
+    speedMultiplier: 1.4,
+    rangeMultiplier: 1.4,
+    radiusMultiplier: 0.75,
+  },
+  heavyShot: {
+    speedMultiplier: 0.75,
+    damageMultiplier: 1.2,
+    knockbackMultiplier: 1.5,
+  },
+  secondWind: {
+    staminaRegenDelayMultiplier: 0.5,
+    oocDelayMultiplier: 0.5,
+  },
+  hawkEye: { visionMultiplier: 1.25 },
+  triFork: {
+    extraProjectiles: 2,
+    damageMultiplier: 0.6,
+    minFanSpreadRadians: 0.35,
+  },
+  ghostShot: { delaySec: 0.5, damageMultiplier: 0.5 },
+  volatileOverload: { radius: 160, damage: 25 },
+  magneticPull: { turnRateRadPerSec: 2.0 },
+  stickyFuse: {
+    icdSec: 3.0,
+    fuseDelaySec: 1.2,
+    explosionRadius: 100,
+    explosionDamage: 25,
+  },
+  arcaneTrail: {
+    dropSpacingUnits: 90,
+    puddleRadius: 45,
+    puddleDurationSec: 2.0,
+    tickIntervalSec: 0.5,
+    tickDamage: 6,
+    maxTicksPerPuddle: 4,
+  },
+  catalystSurge: {
+    staminaRestoreFraction: 0.5,
+    damageMultiplier: 1.3,
+    sizeMultiplier: 1.2,
+  },
+  overcharge: {
+    idleSec: 1.5,
+    damageMultiplier: 1.5,
+    sizeMultiplier: 1.5,
+  },
+  glassArchmage: {
+    maxHpMultiplier: 0.5,
+    damageMultiplier: 2.0,
+    sizeMultiplier: 2.0,
+  },
+  mirrorWorld: {
+    openFloorSearchRadius: 300,
+    cursorEpsilonUnits: 4,
+  },
+} as const;
+
 export const VITALITY_SPARK = {
   hpFraction: 0.35,
   staminaFraction: 1,

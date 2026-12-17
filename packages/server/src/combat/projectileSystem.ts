@@ -1,4 +1,5 @@
 import {
+  RUNE_TUNING,
   SIM_DT_SEC,
   add,
   dot,
@@ -8,8 +9,13 @@ import {
   segmentCircleFirstHit,
   segmentConvexFirstHit,
   segmentExitConvex,
+  subtract,
   type Vec2,
 } from '@spellrune/shared';
+import {
+  runProjectileHitHooks,
+  runProjectileTickHooks,
+} from '../runes/registry.js';
 import type { ProjectileSim } from '../sim/entities.js';
 import { roundGameValue } from '../sim/stats.js';
 import type { World } from '../sim/World.js';
@@ -17,7 +23,6 @@ import { explode } from './cast.js';
 
 const TIME_EPSILON = 1e-9;
 const POSITION_NUDGE = 1e-3;
-const RICOCHET_DAMAGE_BONUS_PER_BOUNCE = 0.2;
 const PRIORITY_PROJECTILE_WALL = 1;
 const PRIORITY_PROJECTILE_ENTITY = 3;
 const PRIORITY_TICK_END = 99;
@@ -26,6 +31,7 @@ type ProjectileEventKind =
   | 'wall'
   | 'boundary'
   | 'max-range'
+  | 'return-origin'
   | 'entity'
   | 'tick-end';
 
@@ -130,7 +136,10 @@ export function stepProjectiles(world: World): void {
 
   for (const projectile of ordered) {
     if (projectile.alive) {
-      scheduleSegment(world, projectile, 0, SIM_DT_SEC, queue);
+      runProjectileTickHooks(world, projectile);
+      if (projectile.alive) {
+        scheduleSegment(world, projectile, 0, SIM_DT_SEC, queue);
+      }
     }
   }
 
@@ -155,6 +164,10 @@ export function stepProjectiles(world: World): void {
         break;
       }
       case 'max-range': {
+        if (projectile.snapshot.boomerang && !projectile.returning) {
+          turnAround(world, projectile, event, queue);
+          break;
+        }
         moveProjectileTo(projectile, event.point, projectile.snapshot.maxRange);
         if (projectile.snapshot.detonatesAtMaxRange) {
           explode(
@@ -168,11 +181,16 @@ export function stepProjectiles(world: World): void {
         terminateProjectile(projectile);
         break;
       }
+      case 'return-origin': {
+        moveProjectileTo(projectile, event.point, event.distanceAtEvent);
+        expireProjectile(world, projectile, event.point);
+        break;
+      }
       case 'wall':
       case 'boundary': {
         const normal = event.normal ?? { x: 0, y: 0 };
         moveProjectileTo(projectile, event.point, event.distanceAtEvent);
-        if (projectile.bouncesLeft > 0) {
+        if (projectile.bouncesLeft > 0 && !projectile.returning) {
           reflectProjectile(projectile, normal);
           if (event.time < SIM_DT_SEC - TIME_EPSILON) {
             scheduleSegment(
@@ -232,7 +250,19 @@ function applyProjectileHit(
     Math.hypot(projectile.vx, projectile.vy) > TIME_EPSILON
       ? normalize({ x: projectile.vx, y: projectile.vy })
       : { x: 0, y: 0 };
-  world.applyDamage(targetId, projectile.damage, projectile.ownerId, 'direct');
+  const actualDamage = world.applyDamage(
+    targetId,
+    projectile.damage,
+    projectile.ownerId,
+    'direct',
+  );
+  runProjectileHitHooks({
+    world,
+    projectile,
+    targetId,
+    actualDamage,
+    point,
+  });
 
   if (projectile.snapshot.knockback > 0 && target.alive) {
     world.applyKnockback(
@@ -289,7 +319,7 @@ function reflectProjectile(projectile: ProjectileSim, normal: Vec2): void {
   projectile.bouncesUsed += 1;
   projectile.damage = roundGameValue(
     projectile.snapshot.damage *
-      (1 + RICOCHET_DAMAGE_BONUS_PER_BOUNCE * projectile.bouncesUsed),
+      (1 + RUNE_TUNING.ricochet.damageBonusPerBounce * projectile.bouncesUsed),
   );
   // Nudge off the contact surface so the next segment does not report t = 0
   // on the same wall.
@@ -310,6 +340,35 @@ function moveProjectileTo(
 function terminateProjectile(projectile: ProjectileSim): void {
   projectile.alive = false;
   projectile.version += 1;
+}
+
+function turnAround(
+  world: World,
+  projectile: ProjectileSim,
+  event: ProjectileEvent,
+  queue: EventHeap,
+): void {
+  moveProjectileTo(projectile, event.point, projectile.snapshot.maxRange);
+  const origin = projectile.snapshot.spatialOrigin;
+  const offset = subtract(origin, event.point);
+  const distance = Math.hypot(offset.x, offset.y);
+  if (distance <= TIME_EPSILON) {
+    expireProjectile(world, projectile, event.point);
+    return;
+  }
+  const direction = normalize(offset);
+  const returnSpeed =
+    projectile.snapshot.speed * RUNE_TUNING.boomerangArc.returnSpeedMultiplier;
+  projectile.vx = direction.x * returnSpeed;
+  projectile.vy = direction.y * returnSpeed;
+  projectile.returning = true;
+
+  const remainingTime = SIM_DT_SEC - event.time;
+  if (remainingTime > TIME_EPSILON) {
+    scheduleSegment(world, projectile, event.time, remainingTime, queue);
+  } else {
+    projectile.version += 1;
+  }
 }
 
 function scheduleSegment(
@@ -335,10 +394,10 @@ function scheduleSegment(
     y: projectile.vy / speed,
   };
   const startDistance = projectile.distanceTraveled;
-  const remainingRange = Math.max(
-    0,
-    projectile.snapshot.maxRange - startDistance,
-  );
+  const returning = projectile.returning;
+  const remainingRange = returning
+    ? Infinity
+    : Math.max(0, projectile.snapshot.maxRange - startDistance);
   const distanceBudget = speed * remainingTime;
   const sweepDistance = Math.min(distanceBudget, remainingRange);
   const sweepTime = sweepDistance / speed;
@@ -441,7 +500,36 @@ function scheduleSegment(
     }
   }
 
-  if (remainingRange <= distanceBudget + TIME_EPSILON) {
+  if (returning) {
+    const origin = projectile.snapshot.spatialOrigin;
+    const offset = subtract(origin, from);
+    const along = dot(offset, direction);
+    if (along <= TIME_EPSILON) {
+      queue.push({
+        kind: 'return-origin',
+        time: startTime,
+        priority: PRIORITY_PROJECTILE_WALL,
+        eventId: 'return-origin',
+        projectileId: projectile.id,
+        version,
+        point: origin,
+        distanceAtEvent: startDistance,
+      });
+    } else if (along <= sweepDistance + TIME_EPSILON) {
+      queue.push({
+        kind: 'return-origin',
+        time: startTime + along / speed,
+        priority: PRIORITY_PROJECTILE_WALL,
+        eventId: 'return-origin',
+        projectileId: projectile.id,
+        version,
+        point: origin,
+        distanceAtEvent: startDistance + along,
+      });
+    }
+  }
+
+  if (!returning && remainingRange <= distanceBudget + TIME_EPSILON) {
     const rangeTime = remainingRange / speed;
     queue.push({
       kind: 'max-range',

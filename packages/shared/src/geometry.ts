@@ -464,6 +464,26 @@ function projectionRange(polygon: readonly Vec2[], axis: Vec2): [number, number]
 }
 
 /**
+ * Minimum width of a convex polygon across all edge normals. Used to classify
+ * thin walls for Phase Stride.
+ */
+export function convexPolygonMinThickness(polygon: readonly Vec2[]): number {
+  let minimum = Infinity;
+  for (let i = 0; i < polygon.length; i += 1) {
+    const a = polygon[i];
+    const b = polygon[(i + 1) % polygon.length];
+    if (a === undefined || b === undefined) continue;
+    const edge = subtract(b, a);
+    const axis = normalize(vec(-edge.y, edge.x));
+    if (lengthSquared(axis) <= EPSILON * EPSILON) continue;
+    const [min, max] = projectionRange(polygon, axis);
+    const width = max - min;
+    if (width < minimum) minimum = width;
+  }
+  return minimum;
+}
+
+/**
  * Separating-axis test for two convex polygons (touching counts as overlap).
  */
 export function convexPolygonsIntersect(

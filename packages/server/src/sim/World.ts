@@ -4,21 +4,34 @@ import {
   INPUT_HELD,
   INPUT_PRESSED,
   MATCH_STANDARD_PHASE_SEC,
+  RUNES,
+  RUNE_IDS,
   SIM_DT_SEC,
+  RUNE_TUNING,
   STARTER_MAP,
+  VITALITY_SPARK,
+  WORLD,
+  add,
+  circleIntersectsConvex,
+  convexPolygonMinThickness,
   findNearestOpenFloor,
   fromAngle,
   isOpenFloor,
   moveCircle,
+  resolveCircleInsideConvex,
+  scale,
   type ConvexCollider,
+  type RuneId,
   type InputFrame,
   type LmbSpellId,
   type MapData,
   type RmbSpellId,
+  type RuneTier,
   type StoneId,
   type Vec2,
 } from '@spellrune/shared';
 import { explode, tryCastLmb } from '../combat/cast.js';
+import { RunePool } from '../match/RunePool.js';
 import { stepHooks } from '../combat/hookSystem.js';
 import { stepProjectiles } from '../combat/projectileSystem.js';
 import {
@@ -29,6 +42,8 @@ import {
 import {
   KNOCKBACK_DURATION_SEC,
   createPlayerSim,
+  type GroundDropKind,
+  type GroundDropSim,
   type HookSim,
   type PlayerSim,
   type ProjectileSim,
@@ -93,6 +108,8 @@ export class World {
   readonly runicWalls = new Map<number, RunicWallSim>();
   readonly hooks = new Map<number, HookSim>();
   readonly kills = new Map<number, number>();
+  readonly runePool = new RunePool();
+  readonly drops = new Map<number, GroundDropSim>();
 
   tick = 0;
   now = 0;
@@ -101,6 +118,7 @@ export class World {
   private nextProjectileId = 1;
   private nextWallId = 1;
   private nextHookId = 1;
+  private nextDropId = 1;
   private wallsVersion = 0;
   private dynamicCache: {
     readonly version: number;
@@ -155,6 +173,10 @@ export class World {
   }
 
   removePlayer(playerId: number): void {
+    const player = this.players.get(playerId);
+    if (player !== undefined) {
+      this.returnEquippedRunes(player);
+    }
     this.players.delete(playerId);
     this.kills.delete(playerId);
     for (const [projectileId, projectile] of this.projectiles) {
@@ -280,6 +302,303 @@ export class World {
     recomputeStats(player);
   }
 
+  // -------------------------------------------------------------------------
+  // Rune ownership, drops, pickups, and swaps
+  // -------------------------------------------------------------------------
+
+  allocateDropId(): number {
+    const id = this.nextDropId;
+    this.nextDropId += 1;
+    return id;
+  }
+
+  private createDrop(
+    id: number,
+    kind: GroundDropKind,
+    runeId: RuneId | null,
+    stoneId: StoneId | null,
+    position: Vec2,
+    radius: number,
+    expiresAt: number | null,
+  ): GroundDropSim {
+    const safe =
+      findNearestOpenFloor(
+        this.mapData,
+        position,
+        radius,
+        this.dynamicColliders(),
+      ) ?? position;
+    const drop: GroundDropSim = {
+      id,
+      kind,
+      runeId,
+      stoneId,
+      x: safe.x,
+      y: safe.y,
+      radius,
+      expiresAt,
+    };
+    this.drops.set(id, drop);
+    return drop;
+  }
+
+  /** Equips an available rune directly (loadout/tests). */
+  grantRune(playerId: number, runeId: RuneId, slot?: number): boolean {
+    const player = this.mustGetPlayer(playerId);
+    const index =
+      slot ?? player.runes.findIndex((equipped) => equipped === null);
+    if (
+      index < 0 ||
+      index > 3 ||
+      player.runes[index] !== null ||
+      player.runes.includes(runeId)
+    ) {
+      return false;
+    }
+    if (!this.runePool.equipAvailable(runeId, player.id)) {
+      return false;
+    }
+    player.runes[index] = runeId;
+    recomputeStats(player);
+    return true;
+  }
+
+  returnEquippedRunes(player: PlayerSim): void {
+    let changed = false;
+    for (let slot = 0; slot < player.runes.length; slot += 1) {
+      const runeId = player.runes[slot];
+      if (runeId === null || runeId === undefined) continue;
+      if (this.runePool.returnEquipped(runeId, player.id)) {
+        player.runes[slot] = null;
+        changed = true;
+      }
+    }
+    if (changed) {
+      recomputeStats(player);
+    }
+  }
+
+  /** Moves one equipped rune from the player to a ground drop. */
+  dropEquippedRune(
+    player: PlayerSim,
+    runeId: RuneId,
+    position: Vec2,
+  ): GroundDropSim | null {
+    const slot = player.runes.indexOf(runeId);
+    if (slot < 0) {
+      return null;
+    }
+    const dropId = this.allocateDropId();
+    if (!this.runePool.moveEquippedToGround(runeId, player.id, dropId)) {
+      return null;
+    }
+    player.runes[slot] = null;
+    recomputeStats(player);
+    const drop = this.createDrop(
+      dropId,
+      'rune',
+      runeId,
+      null,
+      position,
+      12,
+      this.now + WORLD.groundDropDespawnSec,
+    );
+    return drop;
+  }
+
+  spawnSparkDrop(position: Vec2): GroundDropSim {
+    const dropId = this.allocateDropId();
+    return this.createDrop(
+      dropId,
+      'spark',
+      null,
+      null,
+      position,
+      10,
+      this.now + VITALITY_SPARK.despawnSec,
+    );
+  }
+
+  /**
+   * PvE-generated drop: claims a uniformly random available rune of the
+   * requested tier (RUNE_IDS order), or produces a Vitality Spark if empty.
+   */
+  spawnGeneratedDrop(tier: RuneTier, position: Vec2): GroundDropSim {
+    const available = this.runePool.availableOfTier(tier);
+    if (available.length === 0) {
+      return this.spawnSparkDrop(position);
+    }
+    const runeId = this.rng.pick(available);
+    const dropId = this.allocateDropId();
+    if (!this.runePool.moveToGroundFromAvailable(runeId, dropId)) {
+      return this.spawnSparkDrop(position);
+    }
+    return this.createDrop(
+      dropId,
+      'rune',
+      runeId,
+      null,
+      position,
+      12,
+      this.now + WORLD.groundDropDespawnSec,
+    );
+  }
+
+  private dropDeathRewards(victim: PlayerSim, killer?: PlayerSim): void {
+    const deathPosition: Vec2 = { x: victim.x, y: victim.y };
+    const equipped = RUNE_IDS.filter((runeId) =>
+      victim.runes.includes(runeId),
+    );
+    if (equipped.length === 0) {
+      this.spawnSparkDrop(deathPosition);
+      return;
+    }
+
+    let chosen: RuneId;
+    if (
+      killer !== undefined &&
+      killer.id !== victim.id &&
+      killer.runes.includes('lucky-charm')
+    ) {
+      const highestTier = Math.max(
+        ...equipped.map((runeId) => RUNES[runeId].tier),
+      );
+      const tied = equipped.filter(
+        (runeId) => RUNES[runeId].tier === highestTier,
+      );
+      chosen = this.rng.pick(tied);
+    } else {
+      chosen = this.rng.pick(equipped);
+    }
+    this.dropEquippedRune(victim, chosen, deathPosition);
+  }
+
+  private expireDrops(): void {
+    for (const [dropId, drop] of this.drops) {
+      if (
+        drop.expiresAt === null ||
+        this.now + TIME_EPSILON < drop.expiresAt
+      ) {
+        continue;
+      }
+      if (
+        drop.kind === 'rune' &&
+        drop.runeId !== null &&
+        this.runePool.dissolveGroundDrop(drop.runeId, dropId)
+      ) {
+        this.drops.delete(dropId);
+      } else if (drop.kind === 'spark') {
+        this.drops.delete(dropId);
+      }
+    }
+  }
+
+  private processPickups(): void {
+    const orderedDrops = [...this.drops.values()].sort((a, b) => a.id - b.id);
+    const orderedPlayers = [...this.players.values()]
+      .filter((player) => player.alive)
+      .sort((a, b) => a.id - b.id);
+
+    for (const drop of orderedDrops) {
+      if (!this.drops.has(drop.id) || drop.kind === 'stone') {
+        continue;
+      }
+      for (const player of orderedPlayers) {
+        const distance = Math.hypot(player.x - drop.x, player.y - drop.y);
+        if (distance > player.stats.radius + drop.radius + TIME_EPSILON) {
+          continue;
+        }
+        if (drop.kind === 'rune') {
+          if (drop.runeId === null) break;
+          const slot = player.runes.findIndex((rune) => rune === null);
+          if (slot < 0) continue;
+          if (
+            !this.runePool.equipFromGround(
+              drop.runeId,
+              drop.id,
+              player.id,
+            )
+          ) {
+            break;
+          }
+          player.runes[slot] = drop.runeId;
+          this.drops.delete(drop.id);
+          recomputeStats(player);
+          break;
+        }
+        // Vitality Spark consumable.
+        player.hp = Math.min(
+          player.maxHp,
+          roundGameValue(
+            player.hp + player.maxHp * VITALITY_SPARK.hpFraction,
+          ),
+        );
+        if (player.hp >= player.maxHp - TIME_EPSILON) {
+          player.hp = player.maxHp;
+        }
+        player.stamina = player.maxStamina;
+        player.overloaded = false;
+        player.lastStaminaSpendAt = -Infinity;
+        this.drops.delete(drop.id);
+        break;
+      }
+    }
+  }
+
+  private trySwapRune(player: PlayerSim, slotIndex: number): boolean {
+    if (slotIndex < 0 || slotIndex > 3) {
+      return false;
+    }
+    if (player.runes.some((runeId) => runeId === null)) {
+      return false;
+    }
+    const oldRune = player.runes[slotIndex];
+    if (oldRune === null || oldRune === undefined) {
+      return false;
+    }
+
+    const candidates = [...this.drops.values()]
+      .filter(
+        (drop) =>
+          drop.kind === 'rune' &&
+          drop.runeId !== null &&
+          Math.hypot(drop.x - player.x, drop.y - player.y) <=
+            WORLD.runeSwapRange + TIME_EPSILON,
+      )
+      .sort((a, b) => {
+        const distanceA = Math.hypot(a.x - player.x, a.y - player.y);
+        const distanceB = Math.hypot(b.x - player.x, b.y - player.y);
+        return distanceA - distanceB || a.id - b.id;
+      });
+    const groundDrop = candidates[0];
+    if (groundDrop === undefined || groundDrop.runeId === null) {
+      return false;
+    }
+    const incoming = groundDrop.runeId;
+    if (!this.runePool.equipFromGround(incoming, groundDrop.id, player.id)) {
+      return false;
+    }
+
+    const swappedDropId = this.allocateDropId();
+    if (!this.runePool.moveEquippedToGround(oldRune, player.id, swappedDropId)) {
+      this.runePool.moveEquippedToGround(incoming, player.id, groundDrop.id);
+      return false;
+    }
+    this.drops.delete(groundDrop.id);
+    player.runes[slotIndex] = incoming;
+    this.createDrop(
+      swappedDropId,
+      'rune',
+      oldRune,
+      null,
+      { x: player.x, y: player.y },
+      12,
+      this.now + WORLD.groundDropDespawnSec,
+    );
+    recomputeStats(player);
+    return true;
+  }
+
   /**
    * Applies damage unless the target is dead, immune, or absorbs the event
    * with Counter. Returns the amount actually removed from HP.
@@ -339,6 +658,7 @@ export class World {
     this.tick += 1;
     this.now = this.tick * SIM_DT_SEC;
     this.expireTimedObjects();
+    this.expireDrops();
 
     const orderedIds = [...this.players.keys()].sort((a, b) => a - b);
 
@@ -373,6 +693,8 @@ export class World {
         this.respawnPlayer(player);
       }
     }
+
+    this.processPickups();
   }
 
   private expireTimedObjects(): void {
@@ -450,6 +772,7 @@ export class World {
     let wantsDash = false;
     let wantsLmb = false;
     let wantsRmb = false;
+    let swapSlot: number | null = null;
     let castTarget: Vec2 = {
       x: player.x + fromAngle(player.aimAngle).x * 100,
       y: player.y + fromAngle(player.aimAngle).y * 100,
@@ -459,6 +782,7 @@ export class World {
       player.lastProcessedSeq = frame.seq;
       moveX = frame.moveX;
       moveY = frame.moveY;
+      swapSlot = frame.swapSlot;
 
       const toAimX = frame.aimX - player.x;
       const toAimY = frame.aimY - player.y;
@@ -519,6 +843,9 @@ export class World {
       if (!isRmbFailure(plan)) {
         executeRmbCast(this, plan);
       }
+    }
+    if (swapSlot !== null) {
+      this.trySwapRune(player, swapSlot);
     }
   }
 
@@ -651,8 +978,7 @@ export class World {
   }
 
   private performDash(player: PlayerSim, moveDirection: Vec2 | null): void {
-    const direction =
-      moveDirection ?? fromAngle(player.aimAngle);
+    const direction = moveDirection ?? fromAngle(player.aimAngle);
     this.spendStamina(player, player.stats.dashStaminaCost);
     player.dashReadyAt = this.now + player.stats.dashCooldownSec;
 
@@ -661,19 +987,105 @@ export class World {
       player.protectedUntil = this.now;
     }
 
+    const radius = player.stats.radius;
     const delta = {
       x: direction.x * player.stats.dashDistance,
       y: direction.y * player.stats.dashDistance,
     };
-    const moved = moveCircle(
-      this.mapData,
-      { x: player.x, y: player.y },
+    const from = { x: player.x, y: player.y };
+
+    if (!player.stats.phaseStride) {
+      const moved = moveCircle(
+        this.mapData,
+        from,
+        delta,
+        radius,
+        this.dynamicColliders(),
+      );
+      player.x = moved.position.x;
+      player.y = moved.position.y;
+      return;
+    }
+
+    const thinLimit = RUNE_TUNING.phaseStride.thinWallMaxThickness;
+    const blockingStatic: ConvexCollider[] = [];
+    const ignoredColliders: ConvexCollider[] = [];
+    for (const collider of this.mapData.colliders) {
+      if (convexPolygonMinThickness(collider.vertices) <= thinLimit + 1e-6) {
+        ignoredColliders.push(collider);
+      } else {
+        blockingStatic.push(collider);
+      }
+    }
+    for (const wall of this.runicWalls.values()) {
+      ignoredColliders.push(wall.collider);
+    }
+
+    let position = moveCircle(
+      { bounds: this.mapData.bounds, colliders: blockingStatic },
+      from,
       delta,
-      player.stats.radius,
-      this.dynamicColliders(),
+      radius,
+    ).position;
+
+    // Push out of every ignored thin/Runic wall along the dash direction so
+    // the endpoint lands beyond the wall instead of inside it.
+    for (const ignored of ignoredColliders) {
+      let guard = 0;
+      while (
+        circleIntersectsConvex(position, radius, ignored.vertices) &&
+        guard < 600
+      ) {
+        position = add(position, scale(direction, 1));
+        guard += 1;
+      }
+      if (circleIntersectsConvex(position, radius, ignored.vertices)) {
+        const rescued = findNearestOpenFloor(
+          this.mapData,
+          position,
+          radius,
+          this.dynamicColliders(),
+          { maxDistance: 512, step: 8 },
+        );
+        if (rescued !== null) {
+          position = rescued;
+        }
+        break;
+      }
+    }
+
+    // Stay inside the arena boundary after any far-edge push.
+    const clamped = resolveCircleInsideConvex(
+      position,
+      radius,
+      this.mapData.bounds,
     );
-    player.x = moved.position.x;
-    player.y = moved.position.y;
+    position = clamped.position;
+    if (
+      !isOpenFloor(
+        this.mapData,
+        position,
+        radius,
+        this.dynamicColliders(),
+      ) ||
+      ignoredColliders.some((ignored) =>
+        circleIntersectsConvex(position, radius, ignored.vertices),
+      )
+    ) {
+      const rescued = findNearestOpenFloor(
+        this.mapData,
+        position,
+        radius,
+        this.dynamicColliders(),
+        { maxDistance: 512, step: 8 },
+      );
+      if (rescued !== null) {
+        position = rescued;
+      }
+    }
+
+    player.x = position.x;
+    player.y = position.y;
   }
 
   spendStamina(player: PlayerSim, cost: number): void {
@@ -716,26 +1128,28 @@ export class World {
       player.lastQueuedSeq,
     );
 
-    if (sourceId !== undefined && sourceId !== player.id) {
-      const killer = this.players.get(sourceId);
-      if (killer !== undefined) {
-        this.kills.set(killer.id, (this.kills.get(killer.id) ?? 0) + 1);
-        if (killer.alive) {
-          killer.hp = Math.min(
-            killer.maxHp,
-            roundGameValue(
-              killer.hp + killer.maxHp * BASE_STATS.killSiphonHpFraction,
-            ),
-          );
-          if (killer.hp >= killer.maxHp - TIME_EPSILON) {
-            killer.hp = killer.maxHp;
-          }
-          killer.stamina = killer.maxStamina;
-          killer.overloaded = false;
-          killer.lastStaminaSpendAt = -Infinity;
+    const killer =
+      sourceId !== undefined && sourceId !== player.id
+        ? this.players.get(sourceId)
+        : undefined;
+    if (killer !== undefined) {
+      this.kills.set(killer.id, (this.kills.get(killer.id) ?? 0) + 1);
+      if (killer.alive) {
+        killer.hp = Math.min(
+          killer.maxHp,
+          roundGameValue(
+            killer.hp + killer.maxHp * BASE_STATS.killSiphonHpFraction,
+          ),
+        );
+        if (killer.hp >= killer.maxHp - TIME_EPSILON) {
+          killer.hp = killer.maxHp;
         }
+        killer.stamina = killer.maxStamina;
+        killer.overloaded = false;
+        killer.lastStaminaSpendAt = -Infinity;
       }
     }
+    this.dropDeathRewards(player, killer);
 
     let delay: number;
     if (this.now < MATCH_STANDARD_PHASE_SEC) {

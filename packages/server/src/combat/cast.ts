@@ -5,6 +5,7 @@ import {
   ring,
   type Vec2,
 } from '@spellrune/shared';
+import { applyRuneBuildHooks } from '../runes/registry.js';
 import type {
   CastSnapshot,
   PlayerSim,
@@ -12,35 +13,82 @@ import type {
 } from '../sim/entities.js';
 import { roundGameValue } from '../sim/stats.js';
 import type { World } from '../sim/World.js';
+import {
+  createBaseBlueprint,
+  type CastBlueprint,
+} from './castBlueprint.js';
 
 const CAST_EPSILON = 1e-9;
 
-export function buildBaseSnapshot(
+export function snapshotFromBlueprint(
   player: PlayerSim,
+  blueprint: CastBlueprint,
   origin: Vec2,
   spatialOrigin: Vec2 = origin,
 ): CastSnapshot {
-  const config = LMB_SPELLS[player.lmbSpellId];
+  const config = LMB_SPELLS[blueprint.spellId];
   return {
-    spellId: config.id,
+    spellId: blueprint.spellId,
     ownerId: player.id,
-    damage: roundGameValue(config.damage * player.stats.lmbDamageMultiplier),
-    speed: config.speed,
-    radius: roundGameValue(config.radius * player.stats.projectileSizeMultiplier),
-    maxRange: config.maxRange,
-    knockback: config.knockback,
+    damage: roundGameValue(config.damage * blueprint.damageMultiplier),
+    speed: roundGameValue(config.speed * blueprint.speedMultiplier),
+    radius: roundGameValue(config.radius * blueprint.sizeMultiplier),
+    maxRange: roundGameValue(config.maxRange * blueprint.rangeMultiplier),
+    knockback: roundGameValue(
+      config.knockback * blueprint.knockbackMultiplier,
+    ),
     expiryAoeRadius: config.expiryAoeRadius,
     expiryAoeDamage: roundGameValue(
-      config.expiryAoeDamage * player.stats.lmbDamageMultiplier,
+      config.expiryAoeDamage * blueprint.damageMultiplier,
     ),
     detonatesAtMaxRange: config.detonatesAtMaxRange,
     castOrigin: origin,
     spatialOrigin,
     isGhost: false,
-    spellEater: false,
-    boomerang: false,
-    ricochetMaxBounces: 0,
+    spellEater: blueprint.spellEater,
+    boomerang: blueprint.boomerang,
+    ricochetMaxBounces: blueprint.ricochetBounces,
+    vampiricSpark: blueprint.vampiricSpark,
+    magneticPull: blueprint.magneticPull,
+    stickyFuse: blueprint.stickyFuse,
+    arcaneTrail: blueprint.arcaneTrail,
   };
+}
+
+export function spawnProjectileSet(
+  world: World,
+  snapshot: CastSnapshot,
+  spawns: readonly Vec2[],
+  directions: readonly Vec2[],
+): ProjectileSim[] {
+  const spawned: ProjectileSim[] = [];
+  const count = Math.min(spawns.length, directions.length);
+  for (let index = 0; index < count; index += 1) {
+    const spawn = spawns[index];
+    const direction = directions[index];
+    if (spawn === undefined || direction === undefined) continue;
+    const projectile: ProjectileSim = {
+      id: world.allocateProjectileId(),
+      ownerId: snapshot.ownerId,
+      snapshot,
+      x: spawn.x,
+      y: spawn.y,
+      vx: direction.x * snapshot.speed,
+      vy: direction.y * snapshot.speed,
+      damage: snapshot.damage,
+      radius: snapshot.radius,
+      distanceTraveled: 0,
+      bouncesUsed: 0,
+      bouncesLeft: snapshot.ricochetMaxBounces,
+      returning: false,
+      trailDistance: 0,
+      alive: true,
+      version: 0,
+    };
+    world.projectiles.set(projectile.id, projectile);
+    spawned.push(projectile);
+  }
+  return spawned;
 }
 
 /**
@@ -66,33 +114,22 @@ export function tryCastLmb(world: World, player: PlayerSim): boolean {
     player.protectedUntil = world.now;
   }
 
+  const blueprint = createBaseBlueprint(player);
+  applyRuneBuildHooks(player, blueprint);
+
   const origin: Vec2 = { x: player.x, y: player.y };
-  const snapshot = buildBaseSnapshot(player, origin);
+  const snapshot = snapshotFromBlueprint(player, blueprint, origin);
   const directions =
-    config.formation === 'ring'
-      ? ring(player.aimAngle, config.baseCount)
-      : fan(player.aimAngle, config.baseCount, config.spreadRadians);
+    blueprint.formation === 'ring'
+      ? ring(player.aimAngle, blueprint.count)
+      : fan(player.aimAngle, blueprint.count, blueprint.spreadRadians);
 
-  for (const direction of directions) {
-    const projectile: ProjectileSim = {
-      id: world.allocateProjectileId(),
-      ownerId: player.id,
-      snapshot,
-      x: origin.x,
-      y: origin.y,
-      vx: direction.x * snapshot.speed,
-      vy: direction.y * snapshot.speed,
-      damage: snapshot.damage,
-      radius: snapshot.radius,
-      distanceTraveled: 0,
-      bouncesUsed: 0,
-      bouncesLeft: snapshot.ricochetMaxBounces,
-      alive: true,
-      version: 0,
-    };
-    world.projectiles.set(projectile.id, projectile);
-  }
-
+  spawnProjectileSet(
+    world,
+    snapshot,
+    directions.map(() => origin),
+    directions,
+  );
   return true;
 }
 

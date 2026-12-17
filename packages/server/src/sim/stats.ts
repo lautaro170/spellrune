@@ -1,4 +1,5 @@
 import { BASE_STATS, STONE_BUFFS, STONE_IDS } from '@spellrune/shared';
+import { applyRuneStatModifiers } from '../runes/statEffects.js';
 import { createBaseStats, type PlayerSim, type PlayerStats } from './entities.js';
 
 export const STAT_PRECISION = 1e6;
@@ -44,9 +45,22 @@ export function recomputeStats(player: PlayerSim): void {
     }
   }
 
+  applyRuneStatModifiers(player.runes, stats);
+
   stats.maxHp = roundGameValue(stats.maxHp);
   stats.maxStamina = roundGameValue(stats.maxStamina);
   stats.staminaRegenPerSec = roundGameValue(stats.staminaRegenPerSec);
+  stats.dashDistance = roundGameValue(stats.dashDistance);
+  stats.dashCooldownSec = roundGameValue(stats.dashCooldownSec);
+  stats.dashStaminaCost = roundGameValue(stats.dashStaminaCost);
+  stats.staminaRegenDelaySec = roundGameValue(stats.staminaRegenDelaySec);
+  stats.oocDelaySec = roundGameValue(stats.oocDelaySec);
+  stats.lmbDamageMultiplier = roundGameValue(stats.lmbDamageMultiplier);
+  stats.projectileSizeMultiplier = roundGameValue(
+    stats.projectileSizeMultiplier,
+  );
+  stats.rmbCooldownMultiplier = roundGameValue(stats.rmbCooldownMultiplier);
+  stats.visionMultiplier = roundGameValue(stats.visionMultiplier);
 
   player.stats = stats;
   player.maxHp = stats.maxHp;

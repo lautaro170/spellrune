@@ -206,7 +206,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         continue;
       }
       const visionRadius =
-        BASE_AOI_RADIUS + viewer.stats.radius * 0.5;
+        BASE_AOI_RADIUS * viewer.stats.visionMultiplier +
+        viewer.stats.radius * 0.5;
 
       for (const [playerId, schema] of this.playerSchemas) {
         let visible = playerId === viewer.id;

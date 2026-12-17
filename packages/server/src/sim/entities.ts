@@ -56,6 +56,10 @@ export interface CastSnapshot {
   readonly spellEater: boolean;
   readonly boomerang: boolean;
   readonly ricochetMaxBounces: number;
+  readonly vampiricSpark: boolean;
+  readonly magneticPull: boolean;
+  readonly stickyFuse: boolean;
+  readonly arcaneTrail: boolean;
 }
 
 export interface ProjectileSim {
@@ -71,9 +75,24 @@ export interface ProjectileSim {
   distanceTraveled: number;
   bouncesUsed: number;
   bouncesLeft: number;
+  returning: boolean;
+  trailDistance: number;
   alive: boolean;
   /** Incremented whenever the active collision segment changes. */
   version: number;
+}
+
+export type GroundDropKind = 'rune' | 'spark' | 'stone';
+
+export interface GroundDropSim {
+  readonly id: number;
+  readonly kind: GroundDropKind;
+  readonly runeId: RuneId | null;
+  readonly stoneId: StoneId | null;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly expiresAt: number | null;
 }
 
 export interface PlayerStats {
@@ -92,6 +111,8 @@ export interface PlayerStats {
   lmbDamageMultiplier: number;
   projectileSizeMultiplier: number;
   rmbCooldownMultiplier: number;
+  visionMultiplier: number;
+  phaseStride: boolean;
 }
 
 export interface PlayerSim {
@@ -151,6 +172,8 @@ export function createBaseStats(): PlayerStats {
     lmbDamageMultiplier: 1,
     projectileSizeMultiplier: 1,
     rmbCooldownMultiplier: 1,
+    visionMultiplier: 1,
+    phaseStride: false,
   };
 }
 
