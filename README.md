@@ -50,7 +50,9 @@ Dependency rules are enforced by ESLint:
 Sprint 0 scaffold (plan M0/M1 setup in progress):
 
 - npm workspace, strict TypeScript, Vitest, ESLint, and production builds are configured.
-- `shared` has baseline tuning constants, the 22-rune catalog, four LMB/two RMB metadata sets, protocol input validation, and tested `fan` / `ring` / swept segment-circle geometry primitives.
+- `shared` has baseline tuning constants, the 22-rune catalog, four LMB and four RMB spell definitions, protocol input validation, convex/swept geometry primitives, and the validated triangular starter map.
+- `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` contain the M0 rules, tuning baseline, and architecture decisions.
+- The deterministic simulation core (M2) covers seeded RNG, fixed-step `World`, derived stats, movement/dash, stamina/Overload, OOC regeneration, death/respawn scaling, safe spawn selection, and respawn protection, with headless Vitest coverage.
 - The server boots a Colyseus `arena` room with a minimal 30 Hz clock projection and a validated input-message boundary.
 - The client boots a PixiJS canvas showing the triangular arena scaffold and HUD shell.
 
