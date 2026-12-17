@@ -56,7 +56,7 @@ Dependency rules are enforced by ESLint:
 
 ## Current status
 
-Milestones M0–M10 are implemented and committed (see `git log` and `plan.md`):
+Milestones M0–M11 are implemented and committed (see `git log` and `plan.md`):
 
 - **M0 docs:** `docs/RULES.md`, `docs/TUNING.md`, and `docs/adr/` define the rules, tuning baseline, and architecture decisions.
 - **M1 shared kernel:** convex/swept geometry, 3-fold triangular starter map with validation, shared movement resolver, catalogs, protocol validation.
@@ -76,4 +76,16 @@ Milestones M0–M10 are implemented and committed (see `git log` and `plan.md`):
 
 - **M10 client features:** RMB input, 1–4 rune swaps, synced mobs, Runic Walls, drops, puddles, Arcane Trail zones, hooks, mob projectiles, Sticky Fuse markers, and all three globally tracked Stone pieces; HUD rune slots and Stone pips; lobby/countdown/Ascension/Overtime/result banner; minimap with arena, mobs, stones, and visible players; AOI-filtered extras.
 
-Next: final hardening/verification pass (M11) and release notes.
+- **M11 hardening:** cross-system deterministic soak test (players, runes, utilities, PvE, drops, projectiles in two seeded worlds), input sanitizer tests, AOI leak checks in the online smoke harness, clean lint/type/build gates.
+
+## Verification snapshot
+
+- `npm test`: 124 tests passing across 17 files.
+- `npm run lint`, `npm run typecheck`, `npm run build`: passing.
+- `scripts/smoke-m4.mjs`: two real SDK clients join the lobby, start a match, move/cast with input acknowledgment, and confirm no AOI leak of the remote player. Start the server with `ARENA_MIN_PLAYERS=2 ARENA_COUNTDOWN_SECONDS=0.5` for a quick smoke run, then `npm run smoke:m4`.
+
+## Known follow-ups
+
+- Reconnect transport behavior (60 s reservation, death on drop, `onReconnect`) is implemented in `ArenaRoom` but should be exercised with a real browser/network-drop test in addition to the headless lifecycle tests.
+- Client visual variety is intentionally lightweight (procedural circles/polygons); art/audio/VFX polish can be layered onto the existing pooled renderer without changing simulation contracts.
+- PvE AI timings, map content density, and all tuning values remain data-driven for playtest calibration.
