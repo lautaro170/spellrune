@@ -19,7 +19,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | ID | Status | Severity | Area | Title | Owner | Evidence / next step |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | BUG-001 | triage | Medium (unverified) | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Needs a precise metric + reproducible baseline measurement before assigning a fix. |
-| FEAT-001 | verified | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Ready to commit. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
+| FEAT-001 | done | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Committed `5f7ba42`. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
 | BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
 | BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
 
@@ -69,7 +69,7 @@ Ticket structure reference: `.opencode/skills/bug-triage/references/ticket-templ
 
 ## FEAT-001 — Pre-match loadout screen reused as death/revive screen
 
-- **Status:** verified
+- **Status:** done (`5f7ba42`)
 - **Severity:** High
 - **Primary subsystem:** Client UI (`packages/client/src/main.ts`, `index.html`, `style.css`) + protocol (`packages/shared/src/protocol.ts`)
 - **Secondary subsystem:** Room/session projection (`ArenaRoom.ts`, `ArenaState.ts`), respawn rules (`World.ts`, `docs/RULES.md` §3.2/§3.4)
@@ -132,6 +132,7 @@ One reusable pre-match/death overlay screen:
 | 2026-12-17 | verifier | Independent headless tests for FEAT-001 | PASS: `spawnRevive.test.ts` (11) + `tests/protocolFeat001.test.ts` (8); 155 tests, lint, typecheck, build pass | Verifier report |
 | 2026-12-17 | verifier | Online smoke + SDK QA for FEAT-001 | PASS: `npm run smoke:m4` and `scripts/qa/feat-001-online.mjs` against live server (`MIN_PLAYERS=2`, countdown 0.5 s); `ok:true`, no AOI leak; server stopped | Verifier report |
 | 2026-12-17 | orchestrator | Release gate | PASS: 155 tests, lint, typecheck, build, live smoke + QA script re-run locally; clean diff scan (no control bytes/temp files) | This ticket |
+| 2026-12-17 | orchestrator | Commit FEAT-001 | Committed `5f7ba42` (`feat: add spawn/revive overlay with loadout selection (FEAT-001)`); residual manual browser UI check noted | Git commit |
 
 ## BUG-002 — `resetToLobby` retains seats/seatOrder across rematch
 
