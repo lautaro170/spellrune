@@ -1012,6 +1012,7 @@ async function bootstrap(): Promise<void> {
       players,
       projectiles: sampled.projectiles,
       extras: sampled.extras,
+      visionMultiplier: latestLocal?.visionMultiplier ?? 1,
     });
     drawMinimap(players, sampled.extras);
     updateSpellBoxes();

@@ -15,6 +15,7 @@ export const PlayerSchema = schema(
     maxHp: t.number().view(),
     stamina: t.number().view(),
     maxStamina: t.number().view(),
+    visionMultiplier: t.number().view(),
     alive: t.boolean().view(),
     spawned: t.boolean().view(),
     username: t.string().view(),

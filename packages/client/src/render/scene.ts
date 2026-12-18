@@ -1,11 +1,11 @@
 import {
   COMBAT,
   STARTER_MAP,
-  WORLD,
   type MapData,
   type Vec2,
 } from '@spellrune/shared';
 import { Application, Container, Graphics } from 'pixi.js';
+import { cameraWorldScale } from './camera.js';
 
 export interface RenderPlayer {
   readonly sessionId: string;
@@ -96,6 +96,7 @@ export interface SceneFrame {
   readonly players: readonly RenderPlayer[];
   readonly projectiles: readonly RenderProjectile[];
   readonly extras?: RenderExtras;
+  readonly visionMultiplier?: number;
 }
 
 const PLAYER_RADIUS = 20;
@@ -148,9 +149,10 @@ export class SceneRenderer {
 
   update(frame: SceneFrame): void {
     this.camera = frame.camera;
-    this.scale = Math.min(
-      this.app.screen.width / WORLD.designViewportWidth,
-      this.app.screen.height / WORLD.designViewportHeight,
+    this.scale = cameraWorldScale(
+      this.app.screen.width,
+      this.app.screen.height,
+      frame.visionMultiplier,
     );
     this.world.scale.set(this.scale);
     this.world.position.set(

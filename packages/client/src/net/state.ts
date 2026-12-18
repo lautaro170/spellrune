@@ -27,6 +27,7 @@ export interface ClientPlayerState {
   readonly maxHp: number;
   readonly stamina: number;
   readonly maxStamina: number;
+  readonly visionMultiplier: number;
   readonly alive: boolean;
   readonly spawned: boolean;
   readonly username: string;

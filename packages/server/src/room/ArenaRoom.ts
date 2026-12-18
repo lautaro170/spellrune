@@ -708,6 +708,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       schema.maxHp = player.maxHp;
       schema.stamina = player.stamina;
       schema.maxStamina = player.maxStamina;
+      schema.visionMultiplier = player.stats.visionMultiplier;
       schema.alive = player.alive;
       schema.spawned = player.spawned;
       schema.username = player.username;
