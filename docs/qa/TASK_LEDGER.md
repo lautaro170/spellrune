@@ -23,6 +23,11 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-002 | done | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Committed `832927b`. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
 | BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
 | BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
+| BUG-004 | done | Medium | Client/render + schema projection | Hawk Eye rune does not zoom out the local player's camera | orchestrator | Committed `c205ec1`. Camera scale uses authoritative `visionMultiplier` (5 camera tests + 3 projection/AOI tests); reviewer APPROVE; full gate 29 files/226 tests + lint/typecheck/build + online smoke/QA PASS. |
+| BUG-005 | done | Medium | Simulation/combat utility + tuning | Astral Hook vs wall teleports the caster instantly instead of pulling them quickly toward the wall | orchestrator | Committed `f20ed56`. Tick pull at 800 u/s toward clearance, boundary/Runic Wall edge tests (6 tests), no teleport; reviewer APPROVE after boundary-normal fix; full gate + smoke/QA PASS. |
+| FEAT-003 | ready | Medium | Client routing/UI + protocol + test room | `/test` test room with free rune/spell editing and a dummy enemy | orchestrator | Assumptions recorded below; waits for BUG-004/BUG-005 to avoid shared-file conflicts. |
+| BUG-006 | triage | Medium | Simulation core + client prediction + schema projection | Dash feels clunky / instant teleport instead of a fluid dash | orchestrator | `World.performDash` and `LocalPredictor` apply full `dashDistance` in one tick and ignore `BASE_STATS.dashDurationSec = 0.12`; plan to integrate dash over duration with client prediction sync. |
+| FEAT-004 | needs-decision | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Awaiting owner clarification: 25% smaller linear dimensions (circumradius ×0.75, area ×0.5625) vs 25% smaller area (circumradius ×√0.75 ≈0.866, side length ×0.866). |
 
 ### BUG-001 — Projectile display feels slightly laggy in multiplayer playtest
 
@@ -187,3 +192,176 @@ One reusable pre-match/death overlay screen:
 - **Status:** triage; pre-existing baseline issue found while reviewing FEAT-001.
 - **Evidence:** `ArenaRoom.onLeave` calls `removeSeat(sessionId, active)` which runs `disconnectPlayer` + `eliminatePlayer` immediately; `onDrop` uses the 60 s `allowReconnection` reservation. `docs/RULES.md` §8.2 reserves the seat for 60 s on disconnect.
 - **Next step:** Confirm whether explicit leave should be an immediate forfeit (document) or follow the 60 s reservation path; not part of FEAT-001.
+
+## BUG-004 — Hawk Eye rune does not zoom out the player screen
+
+- **Status:** done (`c205ec1`)
+- **Severity:** Medium
+- **Primary subsystem:** Client/render camera (`packages/client/src/render/scene.ts`, `packages/client/src/main.ts`) + schema projection (`ArenaState.ts`, `ArenaRoom.ts`, client `net/state.ts`)
+- **Secondary subsystem:** Client/state tests
+- **Reported:** 2026-12-18 by user
+
+**Symptom**
+
+Equipping the Hawk Eye rune expands server-side AOI vision, but the local camera/render scale stays at the base 1600×900 design viewport, so the player's screen does not zoom out.
+
+**Expected behavior**
+
+Per `docs/RULES.md` §9/§10 and `docs/TUNING.md` §2/§6, Hawk Eye multiplies the camera rectangle and AOI radius by 1.25: camera world area 2000×1125 instead of 1600×900 (world render scale is `min(screenWidth / (1600 × visionMultiplier), screenHeight / (900 × visionMultiplier))`). Base `visionMultiplier` is 1; with Hawk Eye it is 1.25. Gameplay/hit logic is unchanged.
+
+**Acceptance criteria**
+
+- [x] Server projects the local player's authoritative `visionMultiplier` (already computed by `recomputeStats`) through `PlayerSchema` and client state.
+- [x] Client renderer applies the multiplier to the world scale and `screenToWorld`; base gameplay remains unchanged when `visionMultiplier === 1`.
+- [x] Regression test(s) prove the camera scale formula uses the multiplier and fails on the current build before the fix.
+- [x] Targeted + full checks pass; online smoke passes if room/schema projection changes.
+
+**Not in scope**
+
+Changing Hawk Eye's 1.25 value or AOI scaling rule; changing camera follow/prediction; hit decisions (must never read client state).
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | orchestrator | Triage | Ready; root cause identified in render + missing schema field | This ticket |
+| 2026-12-18 | verifier | Reproduction: `cameraWorldScale` regression test | REPRODUCED (missing camera multiplier helper) | `packages/client/src/render/camera.test.ts` |
+| 2026-12-18 | implementer | Camera scale helper + renderer wiring + schema/client projection | DONE; targeted test/lint/typecheck/build PASS | `camera.ts`, `scene.ts`, `main.ts`, `net/state.ts`, `ArenaState.ts`, `ArenaRoom.ts` |
+| 2026-12-18 | verifier | Independent verification + AOI test | PASS: 5 camera tests + 3 projection/AOI tests; full 226 tests; reviewer low finding resolved | `tests/bug004-vision-projection.test.ts` |
+| 2026-12-18 | reviewer | Read-only review (BUG-004/005) | APPROVE after BUG-005 boundary fix (BUG-004 clean; AOI coverage added) | Reviewer report |
+| 2026-12-18 | orchestrator | Release gate | PASS: 29 files/226 tests, lint, typecheck, build; `smoke:m4`, `feat-001-online.mjs`, `feat-002-online.mjs` PASS | This ticket |
+
+## BUG-005 — Astral Hook wall grapple teleports the caster
+
+- **Status:** done (`f20ed56`)
+- **Severity:** Medium
+- **Primary subsystem:** Simulation/combat utility (`packages/server/src/combat/hookSystem.ts`, `packages/server/src/sim/World.ts`, `entities.ts`) + tuning (`packages/shared/src/constants.ts`)
+- **Secondary subsystem:** `docs/RULES.md` §4.8 / `docs/TUNING.md` §5
+- **Reported:** 2026-12-18 by user
+
+**Symptom**
+
+Casting Astral Hook at a wall moves the caster to the wall immediately on hook impact. The player wants the caster to travel quickly toward the wall, analogous to the hook pulling an enemy player at an acceptable speed.
+
+**Expected behavior (owner ruling 2026-12-18)**
+
+On wall/boundary/Runic Wall contact, the caster is pulled toward the existing grapple stop point (nearest open point 28 units from the wall face along the hook line) at the hook pull speed (800 u/s baseline; add an explicit tuning value) over simulation ticks using swept movement, stopping early at walls/other obstacles and stopping movement/dash input while being pulled. It must not teleport. The destination/clearance and all other Astral Hook rules stay unchanged. `docs/RULES.md` §4.8 and `docs/TUNING.md` §5 must be updated to match.
+
+**Acceptance criteria**
+
+- [x] Reproduction test fails on current build: immediately after hook impact the caster has not reached the wall; subsequent ticks move the caster at most the tuned speed per tick toward the destination; eventually reaches the configured clearance point.
+- [x] Grapple state is cleared on arrival, blockage, death, disconnect, recall, and respawn; movement/dash are suppressed while grappled but casts/swaps remain allowed as with target pulls unless a rule says otherwise.
+- [x] Existing Astral Hook enemy-pull, Counter cancel, and clearance behavior remain green.
+- [x] Rules/tuning docs updated; regression + full checks pass; reviewer approval for simulation-core diff.
+
+**Not in scope**
+
+Changing enemy-player pull speed/duration/stop distance, hook flight speed/range, cooldown, or targeting; client rendering of the tether.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | orchestrator | Triage | Ready; root cause `grappleCaster` single-call displacement; owner ruling recorded | This ticket |
+| 2026-12-18 | verifier | Reproduction: motion regression test | REPRODUCED: caster teleported to x=260 on impact tick vs expected x=0 | `tests/bug005-hook-grapple-motion.test.ts` |
+| 2026-12-18 | implementer | Tick-based swept grapple pull + tuning key + seed/test/World/rmb wiring + docs | DONE; 13 targeted tests, full gate green | `World.ts`, `entities.ts`, `hookSystem.ts`, `rmb.ts`, `constants.ts`, RULES §4.8, TUNING §5 |
+| 2026-12-18 | verifier | Correct post-arrival test timing + edge-case coverage | PASS: motion + edge cases (boundary clearance, Runic Wall, death/disconnect cleanup, cast allowed) 6 tests | `tests/bug005-grapple-edge-cases.test.ts` |
+| 2026-12-18 | reviewer | Read-only review + re-review | CHANGES_REQUIRED (boundary normal outside arena; doc/test gaps) → fixed → APPROVE | Reviewer reports |
+| 2026-12-18 | orchestrator | Release gate | PASS: 29 files/226 tests, lint, typecheck, build; `smoke:m4` + feat-001/feat-002 online QA PASS | This ticket |
+
+## FEAT-003 — `/test` test room with free rune/spell editing and dummy enemy
+
+- **Status:** ready
+- **Severity:** Medium
+- **Primary subsystem:** Client routing/UI (`packages/client/src/main.ts`, `index.html`, `style.css`) + protocol (`packages/shared/src/protocol.ts`) + server room (`packages/server/src/room/ArenaRoom.ts`, `index.ts`, projection)
+- **Secondary subsystem:** QA script / tests
+- **Reported:** 2026-12-18 by user
+
+**Requested behavior**
+
+A test room reachable at the client URL `/test`. There the user can freely change the active spells (LMB/RMB) and active runes (4 slots, any of the 22 runes or empty) at any time, without the normal alive/dead lock or pre-match wait, and a stationary dummy enemy is present in the room for casting/combat testing.
+
+**Assumptions recorded by orchestrator**
+
+1. `/test` is client-side routing in the existing Vite app: pathname `/test` (and `/test/`) joins a dedicated Colyseus room name (`TEST_ROOM_NAME`, e.g. `arena-test`); `/` behavior is unchanged.
+2. Test room starts immediately and places the local player spawned/alive at a safe open position near the arena centre with a passive dummy enemy player entity (e.g. session id `__dummy__`, username `Dummy`, at a nearby open position) that does not move/attack and resets to full HP/home on death.
+3. Changing LMB/RMB sends the existing `loadout` message and applies immediately in the test room (resetting that spell's cooldown for testing). A new validated `test-runes` message carries the 4-slot rune array; valid unique rune IDs (or null) apply immediately and recompute stats even while alive, bypassing normal pool/lock constraints only in the test room. Invalid/duplicate payloads are rejected.
+4. Test room has no countdown, match end, overtime banner, elimination, or PvE interference (use the arena geometry with camps/sanctums removed for simulation); normal rooms reject `test-runes` and keep all current behavior.
+5. A compact always-available panel in `/test` exposes LMB/RMB selectors and 4 rune selectors (Empty + all 22 runes), and its pointer/keyboard interaction does not leak gameplay input.
+6. Test-only feature does not alter normal match rules; README and `docs/RULES.md`/`TUNING.md` document the test room and any test-only values.
+
+**Acceptance criteria**
+
+- [ ] `/test` client route connects to the test room; normal `/` still connects to the normal arena room with unchanged behavior.
+- [ ] Join test room: player is immediately spawned/alive in `playing` state; dummy enemy is present/visible with HP and takes damage from player casts; dummy resets after death without ending/cluttering the room.
+- [ ] Spells can be changed while alive via UI and protocol; authoritative schema reflects the change and the next cast uses the new spell.
+- [ ] Runes can be set per slot (Empty/all 22, no duplicates) while alive via UI and `test-runes`; authoritative schema and stats reflect the change immediately (e.g. Hawk Eye visionMultiplier, Glass Archmage maxHp), and normal rooms reject the message.
+- [ ] Panel input isolation: interacting with panel/selects never casts/moves/dashes/swaps.
+- [ ] Headless tests for protocol/rune validation and client route/panel helpers; online SDK QA script proves test room join, dummy, loadout/runes messages; normal online smokes still pass; reviewer approves cross-layer diff.
+
+**Not in scope**
+
+Changing normal matchmaking/loadout locks in the arena room; save/persist test loadouts; spawning arbitrary enemies/bosses or map editing in the test room.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | orchestrator | Triage / brief | Ready; assumptions recorded; waiting on BUG-004/BUG-005 shared-file sequencing | This ticket |
+
+## BUG-006 — Dash feels clunky / instant teleport instead of a fluid dash
+
+- **Status:** triage
+- **Severity:** Medium
+- **Primary subsystem:** Simulation core (`packages/server/src/sim/World.ts`, `entities.ts`) + client prediction (`packages/client/src/net/prediction.ts`) + schema projection (`ArenaState.ts`, `ArenaRoom.ts`, client `net/state.ts`/`main.ts`)
+- **Reported:** 2026-12-18 by user
+
+**Symptom**
+
+Dashing looks clunky, like an instant teleport: the player moves the full `dashDistance` in a single simulation tick, even though `docs/TUNING.md` §3 defines `dashDurationSec = 0.12` and derived dash speed `1833.33 u/s` (Long Dash `2566.67 u/s`, duration unchanged). `World.performDash` and `LocalPredictor` both apply the entire displacement in one tick, and prediction has no mid-dash state to replay/reconcile.
+
+**Expected behavior**
+
+A dash is a short continuous swept movement over `BASE_STATS.dashDurationSec` (0.12 s baseline, 3–4 ticks at 30 Hz) at `dashDistance / dashDurationSec`, with Long Dash raising distance/speed and keeping duration unchanged. Start-of-dash commits stamina/cooldown/respawn-protection cancellation exactly once; direction is locked at start (`move` input direction or aim fallback); walking input does not add to dash movement; collision and Phase Stride thin-wall/Runic Wall handling still satisfy RULES §4.7 anti-trap; casts/swaps remain available as before unless a rule rejects them. Client prediction/reconciliation stays in sync across the dash (no teleport or rubber-band), and remote rendering remains smooth. Update RULES/TUNING wording if needed (dash duration/tick movement) without changing baseline balance.
+
+**Acceptance criteria**
+
+- [ ] Reproduction/measurement: one-tick dash no longer moves the full distance; after `ceil(dashDurationSec / SIM_DT_SEC)` ticks total displacement matches `dashDistance` (within tolerance), with per-tick displacement bounded by `dashDistance / dashDurationSec * SIM_DT_SEC + eps`.
+- [ ] Cooldown/stamina/Overload/respawn-protection cancellation still happen once at dash start; second dash during active dash/cooldown is rejected; direction locked; walking input during dash does not alter trajectory.
+- [ ] Phase Stride / anti-trap behavior, Long Dash, Efficient Dash, and collision tests still pass (update existing one-tick dash assertions to match the accepted duration semantics, without weakening them).
+- [ ] Client predictor reproduces the same per-tick dash motion and reconciles mid-dash without snapping/rubber-banding; server schema projection supplies any needed dash state.
+- [ ] Full tests/lint/typecheck/build and online smoke pass; reviewer approves cross-layer diff.
+
+**Not in scope**
+
+Changing `dashDistance`, `dashDurationSec`, costs, cooldowns, Long/Efficient Dash balance, respawn dash rules, or adding i-frames/afterimages.
+
+## FEAT-004 — Make the map 25% smaller
+
+- **Status:** ready
+- **Severity:** Medium
+- **Primary subsystem:** Shared map geometry (`packages/shared/src/mapData.ts`, `constants.ts`) + tuning/docs/tests
+- **Reported:** 2026-12-18 by user
+
+**Request**
+
+"Make the map 25% smaller." Owner clarification: **each side of the triangle is 25% smaller**; also **redistribute the sanctums and pillars** with the map; and **move the wisp camps to the centers of the triangle sides** instead of near the corners.
+
+**Owner ruling (2026-12-18)**
+
+1. Triangle side length (and circumradius/inradius) is multiplied by **0.75** (linear dimension; area becomes 0.5625× current). Update `MAP_TARGET_AREA`/derivation, `ARENA_CIRCUMRADIUS` and all derived anchors so each side is 25% smaller than before.
+2. Sanctums and central pillars are redistributed/rescaled proportionally with the smaller map (radial factors and relative dimensions maintained; scale linear structure radii/lengths/thicknesses by 0.75 around origin), so they do not stay at old absolute size/positions.
+3. Wisp camp axes move from the vertex/corner axes to the **side-center/midpoint axes** (opposite each vertex, 120° apart), placed inward from the side midpoint with the same proportional margin so camp wisp spawns remain on open floor inside the arena.
+4. Player/movement/projectile/spell tuning values stay unchanged; update `docs/TUNING.md` §2/§11 pacing values and map tests/map validation accordingly.
+
+**Acceptance criteria**
+
+- [ ] Triangle bounds side length is 75% of the previous 9089.80 u (≈6817.35 u) and circumradius/inradius follow the 0.75 linear scale; map area becomes 56.25% of previous.
+- [ ] Sanctums and pillars scale/redistribute proportionally with the map; map validation (`validateMap`) passes.
+- [ ] Three wisp camps are centered on the three triangle-side/midpoint axes (not corner/vertex axes), inside the playable region with all mob spawns on open floor.
+- [ ] `docs/TUNING.md` §2/§11 (and docs/RULES if needed) updated to the new dimensions/pacing; tests updated without weakening, plus deterministic coverage for side length, sanctum/pillar scaling, and camp side-center placement.
+- [ ] Full tests/lint/typecheck/build and online smoke pass; reviewer approves map/lifecycle diff.
+
+**Not in scope**
+
+Changing player, spell, projectile, rune, mob, camera/AOI, or match tuning values; changing the 8–10 seat rules or Sanctum count.
