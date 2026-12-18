@@ -230,6 +230,7 @@ export interface PlayerSim {
   counterInvulnerableUntil: number;
   pullSourceId: number | null;
   pullTimeLeft: number;
+  grappleTarget: Vec2 | null;
   lastLmbCastAt: number;
   catalystEmpowered: boolean;
   empowerDamageMultiplier: number;
@@ -306,6 +307,7 @@ export function createPlayerSim(
     counterInvulnerableUntil: 0,
     pullSourceId: null,
     pullTimeLeft: 0,
+    grappleTarget: null,
     lastLmbCastAt: 0,
     catalystEmpowered: false,
     empowerDamageMultiplier: 1,

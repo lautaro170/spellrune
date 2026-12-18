@@ -302,6 +302,7 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
         startRmbCooldown(world, player, COMBAT.recallSigilCooldownSec);
         player.pullSourceId = null;
         player.pullTimeLeft = 0;
+        player.grappleTarget = null;
         player.knockbackX = 0;
         player.knockbackY = 0;
         player.knockbackTimeLeft = 0;

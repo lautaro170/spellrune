@@ -154,6 +154,7 @@ Cooldowns are [CODE] (`spells.ts` `RMB_SPELLS` and `constants.ts` `COMBAT`); all
 | `astralHookPullStopDistance` | 48 u | [GUESS] | Caster radius + target radius + 8. |
 | `astralHookPullMaxDurationSec` | 0.6 | [GUESS] | — |
 | `astralHookGrappleClearance` | 28 u | [GUESS] | Caster stop distance from wall face. |
+| `astralHookGrappleSpeed` | 800 u/s | [GUESS] | Caster wall-grapple pull speed (same baseline as target pull); replaces instant teleport. |
 | `astralHookDamage` | 0 | RULES §4.8 | Displacement only. |
 | **Counter** `counter` | | | |
 | `counterCooldownSec` | 8 | [CODE] | Starts at RMB execution. |

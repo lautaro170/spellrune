@@ -3,7 +3,6 @@ import {
   SIM_DT_SEC,
   add,
   length,
-  moveCircle,
   offsetConvexOutward,
   scale,
   segmentCircleFirstHit,
@@ -142,7 +141,10 @@ function stepHook(world: World, hook: HookSim, ownerId: number): void {
       priority: 1,
       kind: 'boundary',
       point: boundaryHit.point,
-      normal: boundaryHit.normal,
+      // segmentExitConvex returns the outward normal of the playable bounds;
+      // negate it to match HookEvent's inward/playable convention used by
+      // static and Runic Wall hits (normal points into free space).
+      normal: scale(boundaryHit.normal, -1),
     });
   }
 
@@ -234,13 +236,5 @@ function grappleCaster(
   if (length(delta) <= EPSILON) {
     return;
   }
-  const moved = moveCircle(
-    world.mapData,
-    { x: caster.x, y: caster.y },
-    delta,
-    caster.stats.radius,
-    world.dynamicColliders(),
-  );
-  caster.x = moved.position.x;
-  caster.y = moved.position.y;
+  world.startGrapple(ownerId, destination);
 }

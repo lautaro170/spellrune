@@ -227,5 +227,6 @@ export const COMBAT = {
   astralHookPullStopDistance: 48,
   astralHookPullMaxDurationSec: 0.6,
   astralHookGrappleClearance: 28,
+  astralHookGrappleSpeed: 800,
   thinWallMaxThickness: 32,
 } as const;

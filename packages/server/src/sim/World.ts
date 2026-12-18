@@ -254,6 +254,7 @@ export class World {
   removePlayer(playerId: number): void {
     const player = this.players.get(playerId);
     if (player !== undefined) {
+      player.grappleTarget = null;
       this.returnEquippedRunes(player);
     }
     this.players.delete(playerId);
@@ -605,6 +606,7 @@ export class World {
     player.counterInvulnerableUntil = 0;
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
+    player.grappleTarget = null;
     if (player.alive) {
       player.hp = 0;
       this.killPlayer(player);
@@ -1286,6 +1288,8 @@ export class World {
 
     this.updateResources(player);
     const pulled = this.updatePull(player);
+    const grappled = this.updateGrapple(player);
+    const movementSuppressed = pulled || grappled;
     this.updateKnockback(player);
 
     const moveLength = Math.hypot(moveX, moveY);
@@ -1296,14 +1300,14 @@ export class World {
     }
 
     if (
-      !pulled &&
+      !movementSuppressed &&
       wantsDash &&
       !player.overloaded &&
       player.stamina > TIME_EPSILON &&
       this.now + TIME_EPSILON >= player.dashReadyAt
     ) {
       this.performDash(player, direction);
-    } else if (!pulled && direction !== null) {
+    } else if (!movementSuppressed && direction !== null) {
       const delta = {
         x: direction.x * player.stats.moveSpeed * SIM_DT_SEC,
         y: direction.y * player.stats.moveSpeed * SIM_DT_SEC,
@@ -1331,6 +1335,55 @@ export class World {
     if (swapSlot !== null) {
       this.trySwapRune(player, swapSlot);
     }
+  }
+
+  /** Starts a swept, tick-based pull of the caster toward a grapple point. */
+  startGrapple(playerId: number, destination: Vec2): void {
+    const player = this.players.get(playerId);
+    if (player === undefined || !player.alive) {
+      return;
+    }
+    player.grappleTarget = { x: destination.x, y: destination.y };
+  }
+
+  private updateGrapple(player: PlayerSim): boolean {
+    const target = player.grappleTarget;
+    if (target === null) {
+      return false;
+    }
+    const dx = target.x - player.x;
+    const dy = target.y - player.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance <= TIME_EPSILON) {
+      player.grappleTarget = null;
+      return true;
+    }
+
+    const intended = Math.min(
+      COMBAT.astralHookGrappleSpeed * SIM_DT_SEC,
+      distance,
+    );
+    const direction = { x: dx / distance, y: dy / distance };
+    const from = { x: player.x, y: player.y };
+    const moved = moveCircle(
+      this.mapData,
+      from,
+      { x: direction.x * intended, y: direction.y * intended },
+      player.stats.radius,
+      this.dynamicColliders(),
+    );
+    player.x = moved.position.x;
+    player.y = moved.position.y;
+    const movedDistance = Math.hypot(
+      player.x - from.x,
+      player.y - from.y,
+    );
+    if (distance - intended <= TIME_EPSILON) {
+      player.grappleTarget = null;
+    } else if (movedDistance < intended - 1e-4) {
+      player.grappleTarget = null;
+    }
+    return true;
   }
 
   private updatePull(player: PlayerSim): boolean {
@@ -1606,6 +1659,7 @@ export class World {
     player.counterInvulnerableUntil = 0;
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
+    player.grappleTarget = null;
     player.catalystEmpowered = false;
     player.empowerDamageMultiplier = 1;
     player.empowerSizeMultiplier = 1;
@@ -1683,6 +1737,7 @@ export class World {
     player.counterInvulnerableUntil = 0;
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
+    player.grappleTarget = null;
     player.lastLmbCastAt = this.now;
     player.catalystEmpowered = false;
     player.empowerDamageMultiplier = 1;
