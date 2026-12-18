@@ -1,5 +1,6 @@
 import { Client } from '@colyseus/sdk';
 import {
+  CLIENT_MESSAGES,
   INPUT_HELD,
   INPUT_PRESSED,
   SIM_DT_SEC,
@@ -85,6 +86,27 @@ await waitFor(
 
 let seq = 0;
 const localA = () => findLocalPlayer(roomA.state, roomA.sessionId);
+const localB = () => findLocalPlayer(roomB.state, roomB.sessionId);
+const aliveA = () => Boolean(localA()?.alive && localA()?.spawned);
+const aliveB = () => Boolean(localB()?.alive && localB()?.spawned);
+
+// Seated players enter `playing` unspawned; pick a loadout then spawn.
+roomA.send(CLIENT_MESSAGES.LOADOUT, {
+  lmbSpellId: 'flame-wave',
+  rmbSpellId: 'counter',
+});
+await waitFor(
+  () =>
+    localA()?.lmbSpellId === 'flame-wave' &&
+    localA()?.rmbSpellId === 'counter',
+  5000,
+  'loadout applied to A',
+);
+roomA.send(CLIENT_MESSAGES.REVIVE, {});
+await waitFor(aliveA, 5000, 'spawn A');
+roomB.send(CLIENT_MESSAGES.REVIVE, {});
+await waitFor(aliveB, 5000, 'spawn B');
+
 const start = { x: localA().x, y: localA().y };
 
 // Send one second of held-move + hold-LMB inputs at 30 Hz.

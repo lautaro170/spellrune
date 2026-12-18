@@ -1,4 +1,11 @@
-import type { RuneSlotIndex } from './types.js';
+import { USERNAME_MAX_LENGTH } from './constants.js';
+import {
+  LMB_SPELL_IDS,
+  RMB_SPELL_IDS,
+  type LmbSpellId,
+  type RmbSpellId,
+  type RuneSlotIndex,
+} from './types.js';
 
 export const INPUT_HELD = {
   LMB: 1 << 0,
@@ -30,6 +37,9 @@ export interface InputFrame {
 
 export const CLIENT_MESSAGES = {
   INPUT: 'input',
+  LOADOUT: 'loadout',
+  REVIVE: 'revive',
+  USERNAME: 'username',
 } as const;
 
 export const SERVER_MESSAGES = {
@@ -43,11 +53,136 @@ export interface WelcomeMessage {
   readonly sessionId: string;
   readonly roomId: string;
   readonly simulationTickHz: number;
+  readonly seated: boolean;
 }
 
 export interface MatchEventMessage {
   readonly type: string;
   readonly atTick: number;
+}
+
+export interface LoadoutMessage {
+  readonly lmbSpellId: LmbSpellId;
+  readonly rmbSpellId: RmbSpellId;
+}
+
+export const DEFAULT_LOADOUT = {
+  lmbSpellId: 'arcane-bolt',
+  rmbSpellId: 'runic-wall',
+} as const satisfies LoadoutMessage;
+
+export interface UsernameMessage {
+  readonly username: string;
+}
+
+export type ReviveMessage = Record<string, never>;
+
+export function isLmbSpellId(value: unknown): value is LmbSpellId {
+  return (
+    typeof value === 'string' &&
+    (LMB_SPELL_IDS as readonly string[]).includes(value)
+  );
+}
+
+export function isRmbSpellId(value: unknown): value is RmbSpellId {
+  return (
+    typeof value === 'string' &&
+    (RMB_SPELL_IDS as readonly string[]).includes(value)
+  );
+}
+
+export function isValidLoadoutMessage(
+  value: unknown,
+): value is LoadoutMessage {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const message = value as Record<string, unknown>;
+  return (
+    isLmbSpellId(message.lmbSpellId) && isRmbSpellId(message.rmbSpellId)
+  );
+}
+
+/**
+ * Normalises a loadout payload. Missing or invalid picks fall back to the
+ * default loadout per slot (RULES §2.1 / DEFAULT D1).
+ */
+export function sanitizeLoadoutMessage(value: unknown): LoadoutMessage {
+  const message =
+    typeof value === 'object' && value !== null
+      ? (value as Record<string, unknown>)
+      : {};
+  return {
+    lmbSpellId: isLmbSpellId(message.lmbSpellId)
+      ? message.lmbSpellId
+      : DEFAULT_LOADOUT.lmbSpellId,
+    rmbSpellId: isRmbSpellId(message.rmbSpellId)
+      ? message.rmbSpellId
+      : DEFAULT_LOADOUT.rmbSpellId,
+  };
+}
+
+export function isValidUsernameMessage(
+  value: unknown,
+): value is UsernameMessage {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Record<string, unknown>).username === 'string'
+  );
+}
+
+function stripUsernameControlChars(value: string): string {
+  let printable = '';
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    const isControl =
+      code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
+    if (!isControl) {
+      printable += char;
+    }
+  }
+  return printable;
+}
+
+function capUsernameLength(value: string): string {
+  const chars = Array.from(value);
+  if (chars.length > USERNAME_MAX_LENGTH) {
+    return chars.slice(0, USERNAME_MAX_LENGTH).join('');
+  }
+  return value;
+}
+
+/**
+ * Live-input sanitization for the username field: strips control characters
+ * and caps at USERNAME_MAX_LENGTH code points while preserving whitespace so
+ * multi-word names can be typed. Trim on blur/commit with sanitizeUsername.
+ */
+export function sanitizeUsernameInput(value: unknown): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return capUsernameLength(stripUsernameControlChars(value));
+}
+
+/**
+ * Strips control characters, trims surrounding whitespace, and caps the
+ * result at USERNAME_MAX_LENGTH code points.
+ */
+export function sanitizeUsername(value: unknown): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  const trimmed = stripUsernameControlChars(value).trim();
+  return capUsernameLength(trimmed).trim();
+}
+
+export function isValidReviveMessage(value: unknown): value is ReviveMessage {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'object' && !Array.isArray(value))
+  );
 }
 
 export function isValidInputFrame(value: unknown): value is InputFrame {

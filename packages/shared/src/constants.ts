@@ -18,6 +18,7 @@ export const RESULT_HOLD_SEC = 20;
 
 export const MATCH_STANDARD_PHASE_SEC = 10 * 60;
 export const ASCENSION_DURATION_SEC = 25;
+export const USERNAME_MAX_LENGTH = 20;
 
 export const BASE_STATS = {
   maxHp: 100,

@@ -170,7 +170,7 @@ export class World {
     this.pve = createPveState(this);
   }
 
-  addPlayer(sessionId: string, spawn?: Vec2): PlayerSim {
+  addPlayer(sessionId: string, spawn?: Vec2, unspawned = false): PlayerSim {
     const id = this.nextPlayerId;
     this.nextPlayerId += 1;
 
@@ -199,8 +199,48 @@ export class World {
 
     const player = createPlayerSim(id, sessionId, safeSpawn);
     player.lastProcessedSeq = -1;
+    if (unspawned) {
+      // Holds a live seat but is not yet active in the arena (RULES §3.5).
+      player.alive = false;
+      player.spawned = false;
+      player.respawnAt = null;
+      player.protectedUntil = 0;
+    }
     this.players.set(id, player);
     return player;
+  }
+
+  /** Adds a seated player who enters `playing` unspawned (RULES §3.5). */
+  addUnspawnedPlayer(sessionId: string): PlayerSim {
+    return this.addPlayer(sessionId, undefined, true);
+  }
+
+  /**
+   * Manual revive / first-spawn request (RULES §3.2, §3.4, §3.5). Returns
+   * false without changing state when the player is not eligible.
+   */
+  revivePlayer(playerId: number): boolean {
+    const player = this.players.get(playerId);
+    if (
+      player === undefined ||
+      !player.connected ||
+      this.matchEnded ||
+      player.alive
+    ) {
+      return false;
+    }
+    if (!player.spawned) {
+      this.respawnPlayer(player);
+      return true;
+    }
+    if (
+      player.respawnAt === null ||
+      this.now + TIME_EPSILON < player.respawnAt
+    ) {
+      return false;
+    }
+    this.respawnPlayer(player);
+    return true;
   }
 
   mustGetPlayer(playerId: number): PlayerSim {
@@ -297,6 +337,34 @@ export class World {
 
   setRmbSpell(playerId: number, spellId: RmbSpellId): void {
     this.mustGetPlayer(playerId).rmbSpellId = spellId;
+  }
+
+  /**
+   * Changes the player's loadout while dead or unspawned; locked while alive
+   * and after match end (RULES §2.1). Returns false when rejected.
+   */
+  setLoadout(
+    playerId: number,
+    lmbSpellId: LmbSpellId,
+    rmbSpellId: RmbSpellId,
+  ): boolean {
+    const player = this.players.get(playerId);
+    if (player === undefined || player.alive || this.matchEnded) {
+      return false;
+    }
+    player.lmbSpellId = lmbSpellId;
+    player.rmbSpellId = rmbSpellId;
+    return true;
+  }
+
+  /** Sets the synced username while dead or unspawned; locked while alive. */
+  setUsername(playerId: number, username: string): boolean {
+    const player = this.players.get(playerId);
+    if (player === undefined || player.alive || this.matchEnded) {
+      return false;
+    }
+    player.username = username;
+    return true;
   }
 
   dynamicColliders(): readonly ConvexCollider[] {
@@ -1107,20 +1175,8 @@ export class World {
     this.tickPuddles();
     stepPve(this);
 
-    // 6. Consequences (respawns; deaths/drops/win checks join in later milestones).
-    for (const id of orderedIds) {
-      const player = this.players.get(id);
-      if (
-        player !== undefined &&
-        player.connected &&
-        !player.alive &&
-        player.respawnAt !== null &&
-        this.now + TIME_EPSILON >= player.respawnAt
-      ) {
-        this.respawnPlayer(player);
-      }
-    }
-
+    // 6. Consequences: pickups and Ascension. Revive/respawn is request-driven
+    // (World.revivePlayer), never automatic.
     this.processPickups();
     this.evaluateAscension();
   }
@@ -1606,12 +1662,14 @@ export class World {
   }
 
   private respawnPlayer(player: PlayerSim): void {
+    recomputeStats(player);
     const spawn = this.chooseRespawnPoint(player);
     player.x = spawn.position.x;
     player.y = spawn.position.y;
     if (spawn.anchorId !== null) {
       this.spawnLastUsedAt.set(spawn.anchorId, this.now);
     }
+    player.spawned = true;
     player.alive = true;
     player.hp = player.maxHp;
     player.stamina = player.maxStamina;

@@ -141,13 +141,17 @@ describe('disconnect, reconnect, elimination, and match end', () => {
     );
     expect(droppedRuneOrSpark).toBe(true);
 
-    stepMany(world, 300); // beyond the respawn timer while still offline
+    stepMany(world, 300); // beyond the revive cooldown while still offline
     expect(player.alive).toBe(false);
+    expect(world.revivePlayer(player.id)).toBe(false);
 
     expect(world.reconnectPlayer(player.id)).toBe(true);
     world.step();
-    expect(player.alive).toBe(true);
+    // Reconnect never auto-respawns; the player must submit a revive request.
+    expect(player.alive).toBe(false);
     expect(player.connected).toBe(true);
+    expect(world.revivePlayer(player.id)).toBe(true);
+    expect(player.alive).toBe(true);
     expect(world.isImmune(player)).toBe(true);
     expect(other.alive).toBe(true);
   });

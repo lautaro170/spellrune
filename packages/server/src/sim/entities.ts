@@ -205,6 +205,9 @@ export interface PlayerSim {
   stamina: number;
   maxStamina: number;
   alive: boolean;
+  /** False until the character enters the arena (first spawn / respawn). */
+  spawned: boolean;
+  username: string;
   overloaded: boolean;
   stats: PlayerStats;
   stones: Set<StoneId>;
@@ -277,6 +280,8 @@ export function createPlayerSim(
     stamina: stats.maxStamina,
     maxStamina: stats.maxStamina,
     alive: true,
+    spawned: true,
+    username: '',
     overloaded: false,
     stats,
     stones: new Set<StoneId>(),

@@ -28,6 +28,8 @@ export interface ClientPlayerState {
   readonly stamina: number;
   readonly maxStamina: number;
   readonly alive: boolean;
+  readonly spawned: boolean;
+  readonly username: string;
   readonly overloaded: boolean;
   readonly lmbSpellId: string;
   readonly rmbSpellId: string;

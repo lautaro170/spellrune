@@ -264,7 +264,7 @@ describe('regeneration, death, respawn, and protection', () => {
     expect(player.hp).toBeCloseTo(65.5, 0);
   });
 
-  it('uses 3s to 8s respawn scaling during the standard phase', () => {
+  it('uses 3s to 8s revive cooldown scaling and requires a manual revive', () => {
     const world = new World({ seed: 1, mapData: EMPTY_MAP });
     const player = world.addPlayer('a');
     world.step();
@@ -275,16 +275,40 @@ describe('regeneration, death, respawn, and protection', () => {
       expect(player.respawnAt - world.now).toBeCloseTo(expectedDelay, 4);
     }
 
-    advanceSeconds(world, 3.2);
-    expect(player.alive).toBe(true);
+    // Before the cooldown elapses a revive request is rejected unchanged.
+    advanceSeconds(world, 1);
+    const before = {
+      x: player.x,
+      y: player.y,
+      hp: player.hp,
+      respawnAt: player.respawnAt,
+      protectedUntil: player.protectedUntil,
+    };
+    expect(world.revivePlayer(player.id)).toBe(false);
+    expect(player.alive).toBe(false);
+    expect({
+      x: player.x,
+      y: player.y,
+      hp: player.hp,
+      respawnAt: player.respawnAt,
+      protectedUntil: player.protectedUntil,
+    }).toEqual(before);
 
-    world.tick = Math.round(MATCH_STANDARD_PHASE_SEC * 30 / 2);
+    // Cooldown elapsed but no automatic respawn; it stays dead until revive.
+    advanceSeconds(world, 2.2);
+    expect(player.alive).toBe(false);
+    expect(player.spawned).toBe(true);
+    expect(world.revivePlayer(player.id)).toBe(true);
+    expect(player.alive).toBe(true);
+    expect(player.respawnAt).toBeNull();
+
+    world.tick = Math.round((MATCH_STANDARD_PHASE_SEC * 30) / 2);
     world.now = world.tick * SIM_DT_SEC;
     kill(world, player);
     expect(player.respawnAt).toBeCloseTo(world.now + 5.5, 5);
   });
 
-  it('escalates per-player respawn timers in Overtime and caps at 60s', () => {
+  it('escalates per-player revive cooldowns in Overtime and caps at 60s', () => {
     const world = new World({ seed: 1, mapData: EMPTY_MAP });
     const player = world.addPlayer('a');
     world.tick = Math.round((MATCH_STANDARD_PHASE_SEC + 1) * 30);
@@ -296,8 +320,14 @@ describe('regeneration, death, respawn, and protection', () => {
       if (player.respawnAt === null) throw new Error('missing respawn timer');
       const delay = player.respawnAt - world.now;
       delays.push(delay);
-      advanceSeconds(world, delay + 0.05);
+      advanceSeconds(world, delay - 0.05);
+      expect(world.revivePlayer(player.id)).toBe(false);
+      expect(player.alive).toBe(false);
+      advanceSeconds(world, 0.1);
+      expect(player.alive).toBe(false);
+      expect(world.revivePlayer(player.id)).toBe(true);
       expect(player.alive).toBe(true);
+      expect(world.revivePlayer(player.id)).toBe(false);
       advanceSeconds(world, BASE_STATS.respawnProtectionSec + 0.05);
     }
 
@@ -315,6 +345,8 @@ describe('regeneration, death, respawn, and protection', () => {
 
     kill(world, player);
     advanceSeconds(world, 3.05);
+    expect(player.alive).toBe(false);
+    expect(world.revivePlayer(player.id)).toBe(true);
     expect(player.alive).toBe(true);
     expect(world.applyDamage(player.id, 20)).toBe(0);
 
@@ -340,6 +372,8 @@ describe('regeneration, death, respawn, and protection', () => {
 
     kill(world, victim);
     advanceSeconds(world, 3.05);
+    expect(victim.alive).toBe(false);
+    expect(world.revivePlayer(victim.id)).toBe(true);
     expect(victim.alive).toBe(true);
 
     const chosenDistance = Math.hypot(
@@ -352,5 +386,112 @@ describe('regeneration, death, respawn, and protection', () => {
       ),
     );
     expect(chosenDistance).toBeCloseTo(farthestPossible, 4);
+  });
+
+  it('keeps unspawned players as live seats without targeting, drops, or cooldowns', () => {
+    const world = new World({ seed: 1, mapData: EMPTY_MAP });
+    const unspawned = world.addUnspawnedPlayer('a');
+    const other = world.addUnspawnedPlayer('b');
+    expect(unspawned.alive).toBe(false);
+    expect(unspawned.spawned).toBe(false);
+    expect(unspawned.respawnAt).toBeNull();
+    expect(unspawned.connected).toBe(true);
+    expect(world.players.has(unspawned.id)).toBe(true);
+    expect(world.evaluateConnectionEnd()).toBe(false);
+
+    // Not damageable, no death drop, and no revive cooldown.
+    expect(world.applyDamage(unspawned.id, 50)).toBe(0);
+    expect(unspawned.alive).toBe(false);
+    expect(unspawned.respawnAt).toBeNull();
+    expect(world.drops.size).toBe(0);
+
+    // Disconnect of an unspawned player has no death pipeline.
+    world.disconnectPlayer(unspawned.id);
+    expect(unspawned.connected).toBe(false);
+    expect(world.drops.size).toBe(0);
+    expect(world.revivePlayer(unspawned.id)).toBe(false);
+    expect(unspawned.spawned).toBe(false);
+
+    // Both seats are still live (one inside its reconnect window).
+    expect(world.evaluateConnectionEnd()).toBe(false);
+    world.removePlayer(other.id);
+    expect(world.evaluateConnectionEnd()).toBe(true);
+    expect(world.winnerId).toBe(unspawned.id);
+    expect(world.endReason).toBe('last-connected');
+  });
+
+  it('first-spawn request uses the normal safe spawn and 2s protection with no cooldown', () => {
+    const world = new World({ seed: 1, mapData: EMPTY_MAP });
+    const player = world.addUnspawnedPlayer('a');
+    const other = world.addPlayer('b', { x: 0, y: -800 });
+    world.step();
+    const now = world.now;
+
+    expect(world.revivePlayer(player.id)).toBe(true);
+    expect(player.spawned).toBe(true);
+    expect(player.alive).toBe(true);
+    expect(player.respawnAt).toBeNull();
+    expect(player.hp).toBe(player.maxHp);
+    expect(player.stamina).toBe(player.maxStamina);
+    expect(player.protectedUntil).toBeCloseTo(
+      now + BASE_STATS.respawnProtectionSec,
+      5,
+    );
+    expect(
+      STARTER_MAP.spawnPoints.some(
+        (anchor) =>
+          Math.hypot(
+            anchor.position.x - player.x,
+            anchor.position.y - player.y,
+          ) < 1e-6,
+      ),
+    ).toBe(true);
+    expect(world.revivePlayer(player.id)).toBe(false);
+    expect(other.alive).toBe(true);
+  });
+
+  it('rejects first spawn and revive after match end without changing state', () => {
+    const world = new World({ seed: 1, mapData: EMPTY_MAP });
+    const unspawned = world.addUnspawnedPlayer('a');
+    const dead = world.addPlayer('b');
+    kill(world, dead);
+    world.endMatch(null, 'no-players');
+
+    expect(world.revivePlayer(unspawned.id)).toBe(false);
+    expect(unspawned.spawned).toBe(false);
+    expect(unspawned.alive).toBe(false);
+    expect(world.revivePlayer(dead.id)).toBe(false);
+    expect(dead.alive).toBe(false);
+  });
+
+  it('locks loadout and username while alive and applies picks made while dead/unspawned', () => {
+    const world = new World({ seed: 1, mapData: EMPTY_MAP });
+    const player = world.addUnspawnedPlayer('a');
+
+    expect(world.setLoadout(player.id, 'cinder-bomb', 'counter')).toBe(true);
+    expect(world.setUsername(player.id, 'Ada')).toBe(true);
+    expect(world.revivePlayer(player.id)).toBe(true);
+    expect(player.lmbSpellId).toBe('cinder-bomb');
+    expect(player.rmbSpellId).toBe('counter');
+    expect(player.username).toBe('Ada');
+
+    expect(world.setLoadout(player.id, 'flame-wave', 'astral-hook')).toBe(false);
+    expect(world.setUsername(player.id, 'Grace')).toBe(false);
+    expect(player.lmbSpellId).toBe('cinder-bomb');
+    expect(player.rmbSpellId).toBe('counter');
+    expect(player.username).toBe('Ada');
+
+    advanceSeconds(world, BASE_STATS.respawnProtectionSec + 0.05);
+    kill(world, player);
+    expect(world.setLoadout(player.id, 'star-dust', 'recall-sigil')).toBe(true);
+    expect(world.setUsername(player.id, 'Grace')).toBe(true);
+    expect(world.revivePlayer(player.id)).toBe(false);
+    expect(player.alive).toBe(false);
+
+    advanceSeconds(world, 3.2);
+    expect(world.revivePlayer(player.id)).toBe(true);
+    expect(player.lmbSpellId).toBe('star-dust');
+    expect(player.rmbSpellId).toBe('recall-sigil');
+    expect(player.username).toBe('Grace');
   });
 });

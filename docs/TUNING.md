@@ -33,6 +33,9 @@ Units: seconds (s), world units (u), radians (rad), fractions of the relevant ma
 | `SUDDEN_DEATH` | removed | [PLAN] | No respawn/OOC shutdown, no reveal pulses. |
 | `ASCENSION_DURATION_SEC` | 25 | [CODE] | Hold all 3 Stone pieces. |
 | `RESPAWN_PROTECTION_SEC` | 2.0 | [CODE] `BASE_STATS.respawnProtectionSec` | Cancelled by successful LMB/RMB cast or dash. |
+| `RESPAWN_TIMER_MODE` | manual revive after cooldown | RULES §3.2/§3.4 | `respawnAt` is a cooldown gate; the player respawns only on a revive request submitted once it has elapsed. |
+| `FIRST_SPAWN_COOLDOWN_SEC` | 0 | RULES §3.5 | First-spawn button enables once the match is `playing`; uses the normal safe spawn + protection. |
+| `USERNAME_MAX_LENGTH` | 20 | [GUESS] | Bounded printable username input; synced for future display only (no gameplay effect yet). |
 
 ---
 
@@ -86,14 +89,14 @@ All [CODE] from `BASE_STATS` unless marked.
 | `oocRegenFractionPerSec` | 0.05 | 5% Max HP/s; active in standard phase and Overtime. |
 | `killSiphonHpFraction` | 0.30 | Credited player killer only. |
 | `killSiphonStaminaFraction` | 1.0 | Refill stamina to max. |
-| `respawnStartSec` | 3 | Standard-phase timer at match time 0. |
-| `respawnAtOvertimeSec` | 8 | Standard-phase timer at 10:00 and Overtime base. |
+| `respawnStartSec` | 3 | Standard-phase revive cooldown at match time 0 (manual revive). |
+| `respawnAtOvertimeSec` | 8 | Standard-phase revive cooldown at 10:00 and Overtime base. |
 | `overtimeRespawnStepSec` | 5 | Added per prior own Overtime death. |
 | `respawnCapSec` | 60 | Overtime cap. |
 | `respawnProtectionSec` | 2.0 | Ends on successful LMB/RMB cast or dash. |
 | `OVERLOAD_LOCKOUT_THRESHOLD` | 1.0 × `maxStamina` | Overload clears when stamina reaches max (RULES D7). |
 
-**Derived baselines:** stamina 0→100 = 3.571 s of regen (+0.8 s delay = 4.371 s); OOC full heal 100 HP = 20 s after 6 s delay; dash speed 1833.33 u/s; standard respawn `3 + 5 × (t / 600)` s → 3.00 s at 0:00, 4.25 at 2:30, 5.5 at 5:00, 6.75 at 7:30, 8.00 at 10:00. Overtime respawn by prior own Overtime deaths: 0→8 s, 1→13, 2→18, 3→23, 4→28, 5→33, 6→38, 7→43, 8→48, 9→53, 10→58, 11+→60 s.
+**Derived baselines:** stamina 0→100 = 3.571 s of regen (+0.8 s delay = 4.371 s); OOC full heal 100 HP = 20 s after 6 s delay; dash speed 1833.33 u/s; standard revive cooldown `3 + 5 × (t / 600)` s → 3.00 s at 0:00, 4.25 at 2:30, 5.5 at 5:00, 6.75 at 7:30, 8.00 at 10:00. Overtime revive cooldown by prior own Overtime deaths: 0→8 s, 1→13, 2→18, 3→23, 4→28, 5→33, 6→38, 7→43, 8→48, 9→53, 10→58, 11+→60 s.
 
 ---
 

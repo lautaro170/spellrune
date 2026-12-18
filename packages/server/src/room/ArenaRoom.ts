@@ -3,6 +3,7 @@ import {
   ARENA_CIRCUMRADIUS,
   BASE_AOI_RADIUS,
   CLIENT_MESSAGES,
+  DEFAULT_LOADOUT,
   LOBBY_COUNTDOWN_SEC,
   MATCH_STANDARD_PHASE_SEC,
   MAX_PLAYERS,
@@ -14,6 +15,8 @@ import {
   STARTER_MAP,
   STATE_PATCH_HZ,
   STONE_IDS,
+  type LmbSpellId,
+  type RmbSpellId,
   type WelcomeMessage,
 } from '@spellrune/shared';
 import { StateView } from '@colyseus/schema';
@@ -38,6 +41,10 @@ interface SchemaMap<S> {
   delete(key: string): unknown;
 }
 import { sanitizeInputFrame } from './inputSanitizer.js';
+import {
+  sanitizeLoadoutPayload,
+  sanitizeUsernamePayload,
+} from './messageSanitizer.js';
 
 const AIM_LIMIT = ARENA_CIRCUMRADIUS * 1.5;
 const SPECTATOR_CAPACITY = 32;
@@ -48,6 +55,9 @@ interface SeatBinding {
   playerId: number | null;
   view: StateView;
   dropped: boolean;
+  lmbSpellId: LmbSpellId;
+  rmbSpellId: RmbSpellId;
+  username: string;
 }
 
 function clampInteger(value: number, min: number, max: number, fallback: number): number {
@@ -125,6 +135,15 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.onMessage(CLIENT_MESSAGES.INPUT, (client, raw: unknown) => {
       this.handleInput(client.sessionId, raw);
     });
+    this.onMessage(CLIENT_MESSAGES.LOADOUT, (client, raw: unknown) => {
+      this.handleLoadout(client.sessionId, raw);
+    });
+    this.onMessage(CLIENT_MESSAGES.REVIVE, (client) => {
+      this.handleRevive(client.sessionId);
+    });
+    this.onMessage(CLIENT_MESSAGES.USERNAME, (client, raw: unknown) => {
+      this.handleUsername(client.sessionId, raw);
+    });
 
     this.setFixedTimestep((context) => {
       this.tickRoom(context.dt);
@@ -143,6 +162,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         playerId: null,
         view,
         dropped: false,
+        lmbSpellId: DEFAULT_LOADOUT.lmbSpellId,
+        rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
+        username: '',
       });
       this.seatOrder.push(client.sessionId);
     } else {
@@ -249,6 +271,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       sessionId: client.sessionId,
       roomId: this.roomId,
       simulationTickHz: SIM_TICK_HZ,
+      seated: this.seats.has(client.sessionId),
     };
     client.send(SERVER_MESSAGES.WELCOME, welcome);
   }
@@ -270,6 +293,92 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     this.world.enqueueInput(seat.playerId, frame);
+  }
+
+  private handleLoadout(sessionId: string, raw: unknown): void {
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped) {
+      return;
+    }
+    if (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') {
+      const loadout = sanitizeLoadoutPayload(raw);
+      seat.lmbSpellId = loadout.lmbSpellId;
+      seat.rmbSpellId = loadout.rmbSpellId;
+      return;
+    }
+    const world = this.world;
+    if (
+      world === null ||
+      seat.playerId === null ||
+      (this.roomPhase !== 'playing' && this.roomPhase !== 'overtime')
+    ) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (player === undefined || !player.connected || player.alive) {
+      return;
+    }
+    const loadout = sanitizeLoadoutPayload(raw);
+    if (
+      !world.setLoadout(player.id, loadout.lmbSpellId, loadout.rmbSpellId)
+    ) {
+      return;
+    }
+    seat.lmbSpellId = loadout.lmbSpellId;
+    seat.rmbSpellId = loadout.rmbSpellId;
+  }
+
+  private handleUsername(sessionId: string, raw: unknown): void {
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped) {
+      return;
+    }
+    const username = sanitizeUsernamePayload(raw);
+    if (username === null) {
+      return;
+    }
+    if (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') {
+      seat.username = username;
+      return;
+    }
+    const world = this.world;
+    if (
+      world === null ||
+      seat.playerId === null ||
+      (this.roomPhase !== 'playing' && this.roomPhase !== 'overtime')
+    ) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (player === undefined || !player.connected || player.alive) {
+      return;
+    }
+    if (!world.setUsername(player.id, username)) {
+      return;
+    }
+    seat.username = username;
+  }
+
+  private handleRevive(sessionId: string): void {
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped || seat.playerId === null) {
+      return;
+    }
+    if (this.roomPhase !== 'playing' && this.roomPhase !== 'overtime') {
+      return;
+    }
+    const world = this.world;
+    if (world === null || world.matchEnded) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (player === undefined || !player.connected || player.alive) {
+      return;
+    }
+    // Apply the seat's selected loadout/username before entering the arena.
+    world.setLoadout(player.id, seat.lmbSpellId, seat.rmbSpellId);
+    world.setUsername(player.id, seat.username);
+    world.revivePlayer(player.id);
   }
 
   private tickRoom(dt: number): void {
@@ -342,7 +451,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     for (const sessionId of this.seatOrder) {
       const seat = this.seats.get(sessionId);
       if (seat === undefined) continue;
-      const player = this.world.addPlayer(sessionId);
+      const player = this.world.addUnspawnedPlayer(sessionId);
+      this.world.setLoadout(player.id, seat.lmbSpellId, seat.rmbSpellId);
+      this.world.setUsername(player.id, seat.username);
       seat.playerId = player.id;
       seat.dropped = false;
       const schema = new PlayerSchema();
@@ -598,6 +709,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       schema.stamina = player.stamina;
       schema.maxStamina = player.maxStamina;
       schema.alive = player.alive;
+      schema.spawned = player.spawned;
+      schema.username = player.username;
       schema.overloaded = player.overloaded;
       schema.lmbSpellId = player.lmbSpellId;
       schema.rmbSpellId = player.rmbSpellId;
@@ -829,9 +942,11 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         if (!visible) {
           const other = world.players.get(playerId);
           if (other !== undefined) {
+            // Unspawned players are hidden from everyone else (RULES §3.5).
             visible =
+              other.spawned &&
               Math.hypot(other.x - viewer.x, other.y - viewer.y) <=
-              visionRadius;
+                visionRadius;
           }
         }
         this.setSchemaVisible(seat.view, schema, visible);
@@ -907,8 +1022,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     }
 
     for (const view of this.spectators.values()) {
-      for (const schema of this.playerSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
+      for (const [playerId, schema] of this.playerSchemas) {
+        const player = world.players.get(playerId);
+        this.setSchemaVisible(view, schema, player?.spawned === true);
       }
       for (const schema of this.projectileSchemas.values()) {
         this.setSchemaVisible(view, schema, true);

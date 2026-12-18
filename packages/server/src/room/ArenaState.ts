@@ -16,6 +16,8 @@ export const PlayerSchema = schema(
     stamina: t.number().view(),
     maxStamina: t.number().view(),
     alive: t.boolean().view(),
+    spawned: t.boolean().view(),
+    username: t.string().view(),
     overloaded: t.boolean().view(),
     lmbSpellId: t.string().view(),
     rmbSpellId: t.string().view(),

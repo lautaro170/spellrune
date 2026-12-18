@@ -40,6 +40,39 @@
     <footer class="hud hud--bottom">
       <p>WASD move · Mouse aim · LMB / RMB cast · Space dash · 1–4 swap rune</p>
     </footer>
+    <section id="overlay" class="overlay" aria-label="Loadout and spawn" aria-hidden="true">
+      <div class="overlay__panel">
+        <div class="overlay__grid">
+          <div class="overlay__side">
+            <h2 class="overlay__heading">LMB Primary</h2>
+            <div id="lmb-selector" class="spell-grid" role="group" aria-label="LMB spell"></div>
+          </div>
+          <div class="overlay__center">
+            <label class="overlay__label" for="username-input">Username</label>
+            <input
+              id="username-input"
+              class="username-input"
+              type="text"
+              maxlength="20"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Enter username"
+            />
+          </div>
+          <div class="overlay__side">
+            <h2 class="overlay__heading">RMB Utility</h2>
+            <div id="rmb-selector" class="spell-grid" role="group" aria-label="RMB spell"></div>
+          </div>
+        </div>
+        <div class="overlay__runes">
+          <span class="overlay__label">Equipped runes</span>
+          <div id="overlay-runes" class="runes"></div>
+        </div>
+        <button id="revive-button" class="revive-button" type="button" disabled>
+          Waiting for match to start
+        </button>
+      </div>
+    </section>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

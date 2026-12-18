@@ -1,15 +1,30 @@
 import { Client, type Room } from '@colyseus/sdk';
 import {
   CLIENT_MESSAGES,
+  DEFAULT_LOADOUT,
   INPUT_HELD,
   INPUT_PRESSED,
+  LMB_SPELL_IDS,
+  LMB_SPELLS,
+  RMB_SPELL_IDS,
+  RMB_SPELLS,
   ROOM_NAME,
   RUNES,
   SERVER_MESSAGES,
   SIM_DT_SEC,
   STARTER_MAP,
+  USERNAME_MAX_LENGTH,
+  isLmbSpellId,
+  isRmbSpellId,
+  sanitizeUsername,
+  sanitizeUsernameInput,
   type InputFrame,
+  type LoadoutMessage,
+  type LmbSpellId,
+  type ReviveMessage,
+  type RmbSpellId,
   type RuneId,
+  type UsernameMessage,
   type WelcomeMessage,
 } from '@spellrune/shared';
 import {
@@ -32,6 +47,32 @@ import './style.css';
 
 const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:2567';
+const USERNAME_STORAGE_KEY = 'spellrune.username';
+
+function readStoredUsername(): string {
+  try {
+    return sanitizeUsername(window.localStorage.getItem(USERNAME_STORAGE_KEY));
+  } catch {
+    return '';
+  }
+}
+
+function storeUsername(value: string): void {
+  try {
+    window.localStorage.setItem(USERNAME_STORAGE_KEY, value);
+  } catch {
+    // Storage may be unavailable (private mode); keep the in-memory value.
+  }
+}
+
+function clearGameplayInput(input: InputState): void {
+  input.keys.clear();
+  input.mouseDown = false;
+  input.lmbPressed = false;
+  input.rmbPressed = false;
+  input.dashPressed = false;
+  input.swapSlot = null;
+}
 
 interface InputState {
   readonly keys: Set<string>;
@@ -77,6 +118,12 @@ async function bootstrap(): Promise<void> {
   const bannerElement = requireElement<HTMLDivElement>('#banner');
   const minimap = requireElement<HTMLCanvasElement>('#minimap');
   const minimapContext = minimap.getContext('2d');
+  const overlayElement = requireElement<HTMLElement>('#overlay');
+  const lmbSelector = requireElement<HTMLDivElement>('#lmb-selector');
+  const rmbSelector = requireElement<HTMLDivElement>('#rmb-selector');
+  const overlayRunesElement = requireElement<HTMLDivElement>('#overlay-runes');
+  const reviveButton = requireElement<HTMLButtonElement>('#revive-button');
+  const usernameInput = requireElement<HTMLInputElement>('#username-input');
 
   const runeSlots: HTMLDivElement[] = [];
   for (let index = 0; index < 4; index += 1) {
@@ -93,6 +140,47 @@ async function bootstrap(): Promise<void> {
     pip.textContent = name;
     stonesElement.appendChild(pip);
     stonePips.push(pip);
+  }
+
+  const overlayRuneSlots: HTMLDivElement[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    const slot = document.createElement('div');
+    slot.className = 'rune-slot rune-slot--empty';
+    slot.textContent = '—';
+    overlayRunesElement.appendChild(slot);
+    overlayRuneSlots.push(slot);
+  }
+
+  let isSeated = false;
+  let overlayVisible = false;
+  let overlaySyncedPlayer: string | null = null;
+  let username = readStoredUsername();
+  let selectedLmb: LmbSpellId = DEFAULT_LOADOUT.lmbSpellId;
+  let selectedRmb: RmbSpellId = DEFAULT_LOADOUT.rmbSpellId;
+  usernameInput.maxLength = USERNAME_MAX_LENGTH;
+  usernameInput.value = username;
+
+  const lmbButtons = new Map<LmbSpellId, HTMLButtonElement>();
+  for (const spellId of LMB_SPELL_IDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'spell-option';
+    button.textContent = LMB_SPELLS[spellId].name;
+    button.dataset.spellId = spellId;
+    button.addEventListener('click', () => selectLoadout(spellId, selectedRmb));
+    lmbSelector.appendChild(button);
+    lmbButtons.set(spellId, button);
+  }
+  const rmbButtons = new Map<RmbSpellId, HTMLButtonElement>();
+  for (const spellId of RMB_SPELL_IDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'spell-option';
+    button.textContent = RMB_SPELLS[spellId].name;
+    button.dataset.spellId = spellId;
+    button.addEventListener('click', () => selectLoadout(selectedLmb, spellId));
+    rmbSelector.appendChild(button);
+    rmbButtons.set(spellId, button);
   }
 
   const renderer = await SceneRenderer.create(host);
@@ -119,7 +207,7 @@ async function bootstrap(): Promise<void> {
     archonWarning: false,
   };
 
-  bindInput(input);
+  bindInput(input, () => overlayVisible);
   statusElement.textContent = 'Connecting…';
 
   let room: Room;
@@ -140,11 +228,53 @@ async function bootstrap(): Promise<void> {
   let accumulator = 0;
 
   room.onMessage(SERVER_MESSAGES.WELCOME, (message: WelcomeMessage) => {
+    isSeated = message.seated;
     console.info(
       `Connected to room ${message.roomId} at ${message.simulationTickHz} Hz`,
     );
+    if (message.seated) {
+      sendUsername();
+      sendLoadout();
+    }
+    updateOverlay(latestLocal);
   });
   room.onMessage('*', () => undefined);
+
+  function sendUsername(): void {
+    if (!connected) return;
+    const message: UsernameMessage = { username };
+    room.send(CLIENT_MESSAGES.USERNAME, message);
+  }
+
+  function sendLoadout(): void {
+    if (!connected) return;
+    const message: LoadoutMessage = {
+      lmbSpellId: selectedLmb,
+      rmbSpellId: selectedRmb,
+    };
+    room.send(CLIENT_MESSAGES.LOADOUT, message);
+  }
+
+  function selectLoadout(lmb: LmbSpellId, rmb: RmbSpellId): void {
+    if (!isSeated) return;
+    selectedLmb = lmb;
+    selectedRmb = rmb;
+    updateSpellButtons();
+    sendLoadout();
+  }
+
+  function updateSpellButtons(): void {
+    for (const [spellId, button] of lmbButtons) {
+      const selected = spellId === selectedLmb;
+      button.classList.toggle('spell-option--selected', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    }
+    for (const [spellId, button] of rmbButtons) {
+      const selected = spellId === selectedRmb;
+      button.classList.toggle('spell-option--selected', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    }
+  }
 
   function updateHud(player: ClientPlayerState | null): void {
     statusElement.textContent = connected
@@ -185,7 +315,9 @@ async function bootstrap(): Promise<void> {
     staminaText.textContent = `${Math.floor(player.stamina)} / ${Math.ceil(player.maxStamina)}`;
     spellLabel.textContent = player.alive
       ? `${formatSpell(player.lmbSpellId)} / ${formatSpell(player.rmbSpellId)}${player.overloaded ? ' · OVERLOADED' : ''}`
-      : 'Respawning…';
+      : player.spawned
+        ? 'Awaiting revive'
+        : 'Waiting to spawn';
 
     const runeIds = [player.rune0, player.rune1, player.rune2, player.rune3];
     runeSlots.forEach((slot, index) => {
@@ -235,6 +367,110 @@ async function bootstrap(): Promise<void> {
     bannerElement.classList.toggle('banner--visible', text !== '');
   }
 
+  function updateOverlayRunes(player: ClientPlayerState | null): void {
+    const runeIds =
+      player === null
+        ? ['', '', '', '']
+        : [player.rune0, player.rune1, player.rune2, player.rune3];
+    overlayRuneSlots.forEach((slot, index) => {
+      const runeId = runeIds[index] ?? '';
+      if (runeId === '') {
+        slot.textContent = '—';
+        slot.className = 'rune-slot rune-slot--empty';
+      } else {
+        slot.textContent = RUNES[runeId as RuneId]?.name ?? runeId;
+        slot.className = 'rune-slot';
+      }
+    });
+  }
+
+  function syncOverlayFromPlayer(player: ClientPlayerState): void {
+    if (isLmbSpellId(player.lmbSpellId)) selectedLmb = player.lmbSpellId;
+    if (isRmbSpellId(player.rmbSpellId)) selectedRmb = player.rmbSpellId;
+    const authoritativeName = sanitizeUsername(player.username);
+    if (authoritativeName !== '') {
+      if (authoritativeName !== username) {
+        username = authoritativeName;
+        storeUsername(username);
+        usernameInput.value = username;
+      }
+    } else if (username !== '') {
+      // Server has no name yet: keep the stored client name and send it once.
+      sendUsername();
+    }
+    if (
+      document.activeElement !== usernameInput &&
+      usernameInput.value !== username
+    ) {
+      usernameInput.value = username;
+    }
+  }
+
+  function updateOverlay(player: ClientPlayerState | null): void {
+    let visible = false;
+    if (isSeated) {
+      if (uiState.phase === 'waiting' || uiState.phase === 'countdown') {
+        visible = true;
+      } else if (
+        uiState.phase === 'playing' ||
+        uiState.phase === 'overtime'
+      ) {
+        visible = player !== null && (!player.spawned || !player.alive);
+      }
+    }
+
+    const becameVisible = visible && !overlayVisible;
+    if (becameVisible) {
+      clearGameplayInput(input);
+    }
+    overlayVisible = visible;
+    overlayElement.classList.toggle('overlay--visible', visible);
+    overlayElement.setAttribute('aria-hidden', visible ? 'false' : 'true');
+    if (!visible) {
+      overlaySyncedPlayer = null;
+      return;
+    }
+
+    if (player === null) {
+      overlaySyncedPlayer = null;
+    } else {
+      const playerIdentity = `${localKey ?? ''}:${player.sessionId}`;
+      if (overlaySyncedPlayer !== playerIdentity) {
+        syncOverlayFromPlayer(player);
+        overlaySyncedPlayer = playerIdentity;
+      }
+    }
+    updateSpellButtons();
+    updateOverlayRunes(player);
+
+    if (uiState.phase === 'waiting' || uiState.phase === 'countdown') {
+      reviveButton.disabled = true;
+      reviveButton.textContent = 'Waiting for match to start';
+      return;
+    }
+    if (player === null) {
+      reviveButton.disabled = true;
+      reviveButton.textContent = 'Spawn';
+      return;
+    }
+    if (!player.spawned) {
+      reviveButton.disabled = false;
+      reviveButton.textContent = 'Spawn';
+      return;
+    }
+    if (!player.alive) {
+      const remaining = player.respawnAt - uiState.simulationTime;
+      if (remaining > 1e-9) {
+        reviveButton.disabled = true;
+        const rounded = Math.ceil(remaining * 10) / 10;
+        reviveButton.textContent = `Revive (${rounded.toFixed(1)}s)`;
+      } else {
+        reviveButton.disabled = false;
+        reviveButton.textContent = 'Revive';
+      }
+    }
+  }
+
   function handleState(state: ClientState): void {
     uiState.phase = state.phase;
     uiState.connectedPlayers = state.connectedPlayers;
@@ -248,21 +484,26 @@ async function bootstrap(): Promise<void> {
 
     const local = findLocalPlayer(state, room.sessionId);
     if (local !== null) {
-      const snapshot: ServerLocalSnapshot = {
-        x: local.player.x,
-        y: local.player.y,
-        aimAngle: local.player.aimAngle,
-        stamina: local.player.stamina,
-        overloaded: local.player.overloaded,
-        alive: local.player.alive,
-        lastProcessedSeq: local.player.lastProcessedSeq,
-      };
       localKey = local.key;
       latestLocal = local.player;
-      if (predictor === null) {
-        predictor = new LocalPredictor(snapshot, state.simulationTime);
+      if (local.player.spawned) {
+        const snapshot: ServerLocalSnapshot = {
+          x: local.player.x,
+          y: local.player.y,
+          aimAngle: local.player.aimAngle,
+          stamina: local.player.stamina,
+          overloaded: local.player.overloaded,
+          alive: local.player.alive,
+          lastProcessedSeq: local.player.lastProcessedSeq,
+        };
+        if (predictor === null) {
+          predictor = new LocalPredictor(snapshot, state.simulationTime);
+        } else {
+          predictor.reconcile(snapshot, state.simulationTime);
+        }
       } else {
-        predictor.reconcile(snapshot, state.simulationTime);
+        // Unspawned players have no arena presence or predictor yet.
+        predictor = null;
       }
       interpolation.push(extractSnapshot(state));
     } else {
@@ -274,6 +515,7 @@ async function bootstrap(): Promise<void> {
 
     updateHud(latestLocal);
     updateBanner();
+    updateOverlay(latestLocal);
   }
 
   room.onStateChange((rawState) => {
@@ -285,8 +527,50 @@ async function bootstrap(): Promise<void> {
     statusElement.textContent = 'Disconnected';
   });
 
+  usernameInput.addEventListener('input', () => {
+    // Preserve spaces while typing; only rewrite the field when control
+    // characters or excess length were actually removed.
+    const fieldValue = sanitizeUsernameInput(usernameInput.value);
+    if (usernameInput.value !== fieldValue) {
+      usernameInput.value = fieldValue;
+    }
+    const normalized = sanitizeUsername(fieldValue);
+    if (normalized === username) {
+      return;
+    }
+    username = normalized;
+    storeUsername(username);
+    sendUsername();
+  });
+
+  usernameInput.addEventListener('blur', () => {
+    const normalized = sanitizeUsername(usernameInput.value);
+    if (usernameInput.value !== normalized) {
+      usernameInput.value = normalized;
+    }
+    if (normalized === username) {
+      return;
+    }
+    username = normalized;
+    storeUsername(username);
+    sendUsername();
+  });
+
+  reviveButton.addEventListener('click', () => {
+    if (reviveButton.disabled || !connected) {
+      return;
+    }
+    const message: ReviveMessage = {};
+    room.send(CLIENT_MESSAGES.REVIVE, message);
+  });
+
   function fixedTick(): void {
     if (!connected) {
+      return;
+    }
+    if (overlayVisible) {
+      // Overlay owns input while visible; never send gameplay frames.
+      clearGameplayInput(input);
       return;
     }
 
@@ -382,7 +666,7 @@ async function bootstrap(): Promise<void> {
 
     const sampled = interpolation.sample(localKey);
     const players: RenderPlayer[] = [];
-    if (local !== null && latestLocal !== null) {
+    if (local !== null && latestLocal !== null && latestLocal.spawned) {
       players.push({
         sessionId: 'local',
         x: local.x,
@@ -415,9 +699,9 @@ async function bootstrap(): Promise<void> {
   });
 }
 
-function bindInput(input: InputState): void {
+function bindInput(input: InputState, isBlocked: () => boolean): void {
   window.addEventListener('keydown', (event) => {
-    if (event.repeat) {
+    if (isBlocked() || event.repeat) {
       return;
     }
     input.keys.add(event.code);
@@ -436,14 +720,15 @@ function bindInput(input: InputState): void {
     input.keys.delete(event.code);
   });
   window.addEventListener('blur', () => {
-    input.keys.clear();
-    input.mouseDown = false;
+    clearGameplayInput(input);
   });
   window.addEventListener('pointermove', (event) => {
+    if (isBlocked()) return;
     input.pointerX = event.clientX;
     input.pointerY = event.clientY;
   });
   window.addEventListener('pointerdown', (event) => {
+    if (isBlocked()) return;
     if (event.button === 0) {
       input.mouseDown = true;
       input.lmbPressed = true;
