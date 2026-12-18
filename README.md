@@ -78,6 +78,16 @@ Milestones M0–M11 are implemented and committed (see `git log` and `plan.md`):
 
 - **M11 hardening:** cross-system deterministic soak test (players, runes, utilities, PvE, drops, projectiles in two seeded worlds), input sanitizer tests, AOI leak checks in the online smoke harness, clean lint/type/build gates.
 
+## Production orchestration
+
+Agent and skill definitions live under `.opencode/`:
+
+- **Agents (`.opencode/agents/`):** `orchestrator` (primary), `implementer`, `verifier`, and `reviewer` subagents; built-in `explore` is reused for read-only lookup.
+- **Skills (`.opencode/skills/`):** `bug-triage`, `game-verification`, and `release-gate` — procedural workflows loaded only when relevant.
+- **QA ledger:** `docs/qa/TASK_LEDGER.md` tracks tickets, ownership, reproduction, verification evidence, and status. The first queued ticket is `BUG-001` (projectile display latency observation from playtest, pending measurement).
+
+Flow: triage in the ledger → reproduce/measure → scoped implementer fix → independent verifier PASS → reviewer for high-risk changes → release gate and commit. One writer per shared file; subagents never commit or delegate.
+
 ## Verification snapshot
 
 - `npm test`: 124 tests passing across 17 files.
