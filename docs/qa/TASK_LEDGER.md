@@ -20,7 +20,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | BUG-001 | triage | Medium (unverified) | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Needs a precise metric + reproducible baseline measurement before assigning a fix. |
 | FEAT-001 | done | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Committed `5f7ba42`. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
-| FEAT-002 | verified | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Ready to commit. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
+| FEAT-002 | done | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Committed `832927b`. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
 | BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
 | BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
 
@@ -137,7 +137,7 @@ One reusable pre-match/death overlay screen:
 
 ## FEAT-002 — HUD layout with rune stack, spell boxes, cooldowns, and hover tooltips
 
-- **Status:** verified
+- **Status:** done (`832927b`)
 - **Severity:** Medium
 - **Primary subsystem:** Client HUD (`packages/client/index.html`, `src/main.ts`, `src/style.css`, `src/render/scene.ts`, `src/net/state.ts`) + shared catalogs (`packages/shared/src/spells.ts`)
 - **Secondary subsystem:** Server projection (`PlayerSim`/`PlayerSchema`/`ArenaRoom`) for spell cooldown timing
@@ -174,6 +174,7 @@ One reusable pre-match/death overlay screen:
 | 2026-12-17 | reviewer | Re-review fixes | APPROVE (5 findings resolved; one Low tooltip edge noted then fixed) | Reviewer report |
 | 2026-12-17 | verifier | Final gate + online QA | PASS: 212 tests, lint, typecheck, build; `smoke:m4` + `scripts/qa/feat-002-online.mjs` (`ok:true`, cooldown schema, AOI clean, port freed); also `feat-001-online.mjs` PASS | Verifier reports |
 | 2026-12-17 | orchestrator | Release gate | PASS: local 212 tests, lint, typecheck, build, live smoke + feat-001/feat-002 QA, clean diff/control-byte scan | This ticket |
+| 2026-12-17 | orchestrator | Commit FEAT-002 | Committed `832927b` (`feat(ui): redesign HUD with rune stack, spell cooldowns and tooltips (FEAT-002)`) | Git commit |
 
 ## BUG-002 — `resetToLobby` retains seats/seatOrder across rematch
 
