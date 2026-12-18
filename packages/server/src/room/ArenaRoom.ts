@@ -15,6 +15,9 @@ import {
   STARTER_MAP,
   STATE_PATCH_HZ,
   STONE_IDS,
+  TEST_ROOM_CONFIG,
+  TEST_ROOM_NAME,
+  isValidTestRunesMessage,
   type LmbSpellId,
   type RmbSpellId,
   type WelcomeMessage,
@@ -75,6 +78,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private roomPhase: RoomPhase = 'waiting';
   private world: World | null = null;
+  private testMode = false;
+  private testDummyId: number | null = null;
   private countdownRemaining = 0;
   private resultHoldRemaining = 0;
   private readonly minPlayers: number;
@@ -109,6 +114,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   override onCreate(): void {
+    this.testMode = this.roomName === TEST_ROOM_NAME;
     this.state = new ArenaState();
     this.state.phase = 'waiting';
     this.state.connectedPlayers = 0;
@@ -144,6 +150,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.onMessage(CLIENT_MESSAGES.USERNAME, (client, raw: unknown) => {
       this.handleUsername(client.sessionId, raw);
     });
+    this.onMessage(CLIENT_MESSAGES.TEST_RUNES, (client, raw: unknown) => {
+      this.handleTestRunes(client.sessionId, raw);
+    });
 
     this.setFixedTimestep((context) => {
       this.tickRoom(context.dt);
@@ -152,6 +161,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   override onJoin(client: Client): void {
+    if (this.testMode) {
+      this.joinTestRoom(client);
+      return;
+    }
     const canSeat =
       (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') &&
       this.seats.size < MAX_PLAYERS;
@@ -176,6 +189,77 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.sendWelcome(client);
   }
 
+  private joinTestRoom(client: Client): void {
+    const view = new StateView();
+    client.view = view;
+    if (this.seats.size >= MAX_PLAYERS) {
+      this.spectators.set(client.sessionId, view);
+      this.syncState();
+      this.sendWelcome(client);
+      return;
+    }
+    const seat: SeatBinding = {
+      playerId: null,
+      view,
+      dropped: false,
+      lmbSpellId: DEFAULT_LOADOUT.lmbSpellId,
+      rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
+      username: '',
+    };
+    this.seats.set(client.sessionId, seat);
+    this.seatOrder.push(client.sessionId);
+
+    const world = this.ensureTestWorld();
+    const player = world.addPlayer(client.sessionId, TEST_ROOM_CONFIG.playerSpawn);
+    world.setLmbSpell(player.id, seat.lmbSpellId);
+    world.setRmbSpell(player.id, seat.rmbSpellId);
+    player.username = seat.username;
+    seat.playerId = player.id;
+    this.roomPhase = 'playing';
+    this.countdownRemaining = 0;
+    this.resultHoldRemaining = 0;
+    this.syncState();
+    this.sendWelcome(client);
+  }
+
+  private ensureTestWorld(): World {
+    if (this.world === null) {
+      this.world = new World({
+        seed: randomInt(0, 0xffffffff),
+        mapData: {
+          ...STARTER_MAP,
+          camps: [],
+          sanctums: [],
+        },
+      });
+      this.clearEntitySchemas();
+      this.testDummyId = null;
+    }
+    this.ensureTestDummy(this.world);
+    return this.world;
+  }
+
+  private ensureTestDummy(world: World): void {
+    if (this.testDummyId !== null) {
+      if (world.players.has(this.testDummyId)) {
+        return;
+      }
+      this.testDummyId = null;
+    }
+    const dummy = world.addPlayer(
+      TEST_ROOM_CONFIG.dummySessionId,
+      TEST_ROOM_CONFIG.dummySpawn,
+    );
+    dummy.username = TEST_ROOM_CONFIG.dummyName;
+    dummy.connected = false;
+    dummy.maxHp = TEST_ROOM_CONFIG.dummyMaxHp;
+    dummy.stats.maxHp = TEST_ROOM_CONFIG.dummyMaxHp;
+    dummy.hp = TEST_ROOM_CONFIG.dummyMaxHp;
+    dummy.alive = true;
+    dummy.spawned = true;
+    this.testDummyId = dummy.id;
+  }
+
   override onReconnect(client: Client): void {
     const seat = this.seats.get(client.sessionId);
     if (seat === undefined) {
@@ -195,6 +279,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const sessionId = client.sessionId;
     if (this.spectators.has(sessionId)) {
       this.removeSpectator(sessionId);
+      return;
+    }
+    if (this.testMode) {
+      this.removeTestSeat(sessionId);
       return;
     }
     const seat = this.seats.get(sessionId);
@@ -226,6 +314,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     const sessionId = client.sessionId;
     if (this.spectators.has(sessionId)) {
       this.removeSpectator(sessionId);
+      return;
+    }
+    if (this.testMode) {
+      this.removeTestSeat(sessionId);
       return;
     }
     const seat = this.seats.get(sessionId);
@@ -264,6 +356,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
     this.world = null;
+    this.testDummyId = null;
   }
 
   private sendWelcome(client: Client): void {
@@ -298,6 +391,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private handleLoadout(sessionId: string, raw: unknown): void {
     const seat = this.seats.get(sessionId);
     if (seat === undefined || seat.dropped) {
+      return;
+    }
+    if (this.testMode) {
+      this.applyTestLoadout(seat, raw);
       return;
     }
     if (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') {
@@ -337,6 +434,17 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     if (username === null) {
       return;
     }
+    if (this.testMode) {
+      seat.username = username;
+      const world = this.world;
+      if (world !== null && seat.playerId !== null) {
+        const player = world.players.get(seat.playerId);
+        if (player !== undefined) {
+          player.username = username;
+        }
+      }
+      return;
+    }
     if (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') {
       seat.username = username;
       return;
@@ -357,6 +465,49 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     seat.username = username;
+  }
+
+  private applyTestLoadout(seat: SeatBinding, raw: unknown): void {
+    const loadout = sanitizeLoadoutPayload(raw);
+    seat.lmbSpellId = loadout.lmbSpellId;
+    seat.rmbSpellId = loadout.rmbSpellId;
+    const world = this.world;
+    if (world === null || seat.playerId === null) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (player === undefined) {
+      return;
+    }
+    if (player.lmbSpellId !== loadout.lmbSpellId) {
+      player.lmbSpellId = loadout.lmbSpellId;
+      player.lmbReadyAt = 0;
+      player.lmbCooldownSec = 0;
+    }
+    if (player.rmbSpellId !== loadout.rmbSpellId) {
+      player.rmbSpellId = loadout.rmbSpellId;
+      player.rmbReadyAt = 0;
+      player.rmbCooldownSec = 0;
+    }
+  }
+
+  private handleTestRunes(sessionId: string, raw: unknown): void {
+    if (!this.testMode) {
+      return;
+    }
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped || seat.playerId === null) {
+      return;
+    }
+    const world = this.world;
+    if (world === null) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (player === undefined || !isValidTestRunesMessage(raw)) {
+      return;
+    }
+    world.setTestRunes(player.id, raw.runes);
   }
 
   private handleRevive(sessionId: string): void {
@@ -381,7 +532,60 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     world.revivePlayer(player.id);
   }
 
+  /** Test room: steps the world, keeps the dummy passive and resets it on death. */
+  private tickTestRoom(dt: number): void {
+    const world = this.world;
+    if (world === null) {
+      return;
+    }
+    const existingDropIds = new Set(world.drops.keys());
+    world.step(dt);
+    if (this.testDummyId !== null) {
+      const dummy = world.players.get(this.testDummyId);
+      if (dummy !== undefined && !dummy.alive) {
+        const spawn = TEST_ROOM_CONFIG.dummySpawn;
+        dummy.x = spawn.x;
+        dummy.y = spawn.y;
+        dummy.alive = true;
+        dummy.spawned = true;
+        dummy.hp = dummy.maxHp;
+        dummy.stamina = dummy.maxStamina;
+        dummy.overloaded = false;
+        dummy.recallAnchor = null;
+        dummy.counterUntil = 0;
+        dummy.counterInvulnerableUntil = 0;
+        dummy.pullSourceId = null;
+        dummy.pullTimeLeft = 0;
+        dummy.grappleTarget = null;
+        dummy.knockbackX = 0;
+        dummy.knockbackY = 0;
+        dummy.knockbackTimeLeft = 0;
+        dummy.dashRemaining = 0;
+        dummy.dashDirX = 0;
+        dummy.dashDirY = 0;
+        dummy.dashSpeed = 0;
+        dummy.respawnAt = null;
+        dummy.protectedUntil = 0;
+        dummy.inputQueue = [];
+        dummy.lastDamageAt = world.now;
+        dummy.connected = false;
+        for (const [dropId, drop] of world.drops) {
+          if (!existingDropIds.has(dropId) && drop.kind === 'spark') {
+            world.drops.delete(dropId);
+          }
+        }
+      }
+    }
+    this.roomPhase = 'playing';
+    this.countdownRemaining = 0;
+    this.resultHoldRemaining = 0;
+  }
+
   private tickRoom(dt: number): void {
+    if (this.testMode) {
+      this.tickTestRoom(dt);
+      return;
+    }
     if (this.roomPhase === 'waiting') {
       if (this.seats.size >= this.minPlayers) {
         this.startCountdown();
@@ -564,6 +768,35 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.syncState();
   }
 
+  /**
+   * Removes a test-room seat without the normal death/reconnect/match-end
+   * pipeline; the test room never ends and has no elimination rules.
+   */
+  private removeTestSeat(sessionId: string): void {
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined) {
+      return;
+    }
+    if (this.world !== null && seat.playerId !== null) {
+      const playerId = seat.playerId;
+      this.world.clearTestRunes(playerId);
+      this.world.removePlayer(playerId);
+      const schema = this.playerSchemas.get(playerId);
+      if (schema !== undefined) {
+        this.removeSchemaFromAllViews(schema);
+        this.playerSchemas.delete(playerId);
+        this.state.players.delete(String(playerId));
+      }
+    }
+    this.seats.delete(sessionId);
+    const orderIndex = this.seatOrder.indexOf(sessionId);
+    if (orderIndex >= 0) {
+      this.seatOrder.splice(orderIndex, 1);
+    }
+    seat.view.dispose();
+    this.syncState();
+  }
+
   private removeSpectator(sessionId: string): void {
     const view = this.spectators.get(sessionId);
     if (view !== undefined) {
@@ -725,6 +958,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       schema.rune3 = player.runes[3] ?? '';
       schema.respawnAt = player.respawnAt ?? 0;
       schema.protectedUntil = player.protectedUntil;
+      schema.dashRemaining = player.dashRemaining;
+      schema.dashDirX = player.dashDirX;
+      schema.dashDirY = player.dashDirY;
       schema.lastProcessedSeq = player.lastProcessedSeq;
       let mask = 0;
       STONE_IDS.forEach((stoneId, index) => {

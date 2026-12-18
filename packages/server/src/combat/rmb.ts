@@ -306,6 +306,10 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
         player.knockbackX = 0;
         player.knockbackY = 0;
         player.knockbackTimeLeft = 0;
+        player.dashRemaining = 0;
+        player.dashDirX = 0;
+        player.dashDirY = 0;
+        player.dashSpeed = 0;
       }
       cancelProtection(world, player);
       return true;

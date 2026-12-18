@@ -46,6 +46,9 @@ export interface ClientPlayerState {
   readonly protectedUntil: number;
   readonly lastProcessedSeq: number;
   readonly stonesMask: number;
+  readonly dashRemaining: number;
+  readonly dashDirX: number;
+  readonly dashDirY: number;
 }
 
 export interface ClientProjectileState {

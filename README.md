@@ -39,6 +39,10 @@ Other commands:
 | `npm run dev:client` | Run only the Vite client |
 | `npm run smoke:m4` | With the server running, run the online two-client smoke harness |
 
+## Test room
+
+Open http://localhost:5173/test to join the dedicated test room (`arena-test`) instead of the normal arena at `/`. The test room spawns the player immediately with a passive dummy enemy, never runs a countdown, match end, or PvE, and resets the dummy on death. A live panel lets you change the LMB/RMB spells and the four rune slots (including Empty) at any time; changes apply immediately. Normal arena behavior at `/` is unchanged.
+
 ## Workspace layout
 
 ```text

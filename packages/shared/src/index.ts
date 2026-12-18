@@ -5,4 +5,5 @@ export * from './movement.js';
 export * from './protocol.js';
 export * from './runes.js';
 export * from './spells.js';
+export * from './testRoom.js';
 export * from './types.js';

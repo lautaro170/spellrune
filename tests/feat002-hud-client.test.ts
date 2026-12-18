@@ -47,6 +47,7 @@ function playerState(
     maxHp: 100,
     stamina: 100,
     maxStamina: 100,
+    visionMultiplier: 1,
     alive: true,
     spawned: true,
     username: 'tester',
@@ -65,6 +66,9 @@ function playerState(
     protectedUntil: 0,
     lastProcessedSeq: 0,
     stonesMask: 0,
+    dashRemaining: 0,
+    dashDirX: 0,
+    dashDirY: 0,
     ...overrides,
   };
 }

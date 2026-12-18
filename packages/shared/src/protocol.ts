@@ -2,8 +2,10 @@ import { USERNAME_MAX_LENGTH } from './constants.js';
 import {
   LMB_SPELL_IDS,
   RMB_SPELL_IDS,
+  RUNE_IDS,
   type LmbSpellId,
   type RmbSpellId,
+  type RuneId,
   type RuneSlotIndex,
 } from './types.js';
 
@@ -40,6 +42,7 @@ export const CLIENT_MESSAGES = {
   LOADOUT: 'loadout',
   REVIVE: 'revive',
   USERNAME: 'username',
+  TEST_RUNES: 'test-runes',
 } as const;
 
 export const SERVER_MESSAGES = {
@@ -75,6 +78,11 @@ export interface UsernameMessage {
   readonly username: string;
 }
 
+/** Test-room only: four unique rune slots (or null) applied immediately. */
+export interface TestRunesMessage {
+  readonly runes: readonly (RuneId | null)[];
+}
+
 export type ReviveMessage = Record<string, never>;
 
 export function isLmbSpellId(value: unknown): value is LmbSpellId {
@@ -89,6 +97,40 @@ export function isRmbSpellId(value: unknown): value is RmbSpellId {
     typeof value === 'string' &&
     (RMB_SPELL_IDS as readonly string[]).includes(value)
   );
+}
+
+export function isRuneId(value: unknown): value is RuneId {
+  return (
+    typeof value === 'string' &&
+    (RUNE_IDS as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Validates a `test-runes` payload: exactly four slots, each null or a known
+ * rune ID, with no rune equipped in more than one slot.
+ */
+export function isValidTestRunesMessage(
+  value: unknown,
+): value is TestRunesMessage {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const runes = (value as Record<string, unknown>).runes;
+  if (!Array.isArray(runes) || runes.length !== 4) {
+    return false;
+  }
+  const seen = new Set<RuneId>();
+  for (const rune of runes) {
+    if (rune === null) {
+      continue;
+    }
+    if (!isRuneId(rune) || seen.has(rune)) {
+      return false;
+    }
+    seen.add(rune);
+  }
+  return true;
 }
 
 export function isValidLoadoutMessage(

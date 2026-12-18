@@ -13,6 +13,7 @@ import { World } from './World.js';
 import type { PlayerSim } from './entities.js';
 
 const EMPTY_MAP: MapData = { ...STARTER_MAP, colliders: [], camps: [], sanctums: [] };
+const DASH_TICKS = Math.ceil(BASE_STATS.dashDurationSec / SIM_DT_SEC);
 
 function input(
   seq: number,
@@ -176,6 +177,7 @@ describe('stamina, Overload, and dash', () => {
       input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 0, aimY: -2000 }),
     );
     world.step();
+    stepMany(world, DASH_TICKS - 1);
     expect(startY - player.y).toBeCloseTo(BASE_STATS.dashDistance, 3);
     expect(player.stamina).toBe(BASE_STATS.maxStamina - BASE_STATS.dashStaminaCost);
 
@@ -193,6 +195,7 @@ describe('stamina, Overload, and dash', () => {
       input(2, { pressedMask: INPUT_PRESSED.DASH, aimX: 0, aimY: -2000 }),
     );
     world.step();
+    stepMany(world, DASH_TICKS - 1);
     expect(afterFirst - player.y).toBeCloseTo(BASE_STATS.dashDistance, 3);
   });
 
@@ -225,6 +228,7 @@ describe('stamina, Overload, and dash', () => {
       input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 0, aimY: -2000 }),
     );
     world.step();
+    stepMany(world, DASH_TICKS - 1);
 
     expect(player.stamina).toBe(0);
     expect(player.overloaded).toBe(true);

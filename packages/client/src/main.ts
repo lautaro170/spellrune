@@ -8,7 +8,7 @@ import {
   LMB_SPELLS,
   RMB_SPELL_IDS,
   RMB_SPELLS,
-  ROOM_NAME,
+  RUNE_IDS,
   RUNES,
   SERVER_MESSAGES,
   SIM_DT_SEC,
@@ -17,6 +17,7 @@ import {
   WORLD,
   isLmbSpellId,
   isRmbSpellId,
+  isRuneId,
   sanitizeUsername,
   sanitizeUsernameInput,
   type InputFrame,
@@ -25,6 +26,7 @@ import {
   type ReviveMessage,
   type RmbSpellId,
   type RuneId,
+  type TestRunesMessage,
   type UsernameMessage,
   type WelcomeMessage,
 } from '@spellrune/shared';
@@ -56,13 +58,22 @@ import {
   type Point,
   type TooltipInfo,
 } from './ui/hud.js';
+import {
+  applyRuneSelection,
+  isTestRoute,
+  normalizeRuneSelection,
+  resolveTestRuneSync,
+  roomNameForPathname,
+  type RuneSelection,
+} from './ui/testRoom.js';
 import './style.css';
 
 const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:2567';
 const USERNAME_STORAGE_KEY = 'spellrune.username';
 const PLACEHOLDER_GLYPH = '✦';
-const INTERACTIVE_HUD_SELECTOR = '.hud--left, .hud--right, .overlay, button, input';
+const INTERACTIVE_HUD_SELECTOR =
+  '.hud--left, .hud--right, .overlay, #test-panel, button, input';
 const TEXT_INPUT_SELECTOR = 'input, textarea, select, [contenteditable]';
 
 function isInteractiveHudTarget(target: EventTarget | null): boolean {
@@ -144,6 +155,8 @@ function requireElement<T extends Element>(selector: string): T {
 }
 
 async function bootstrap(): Promise<void> {
+  const pathname = window.location.pathname;
+  const testMode = isTestRoute(pathname);
   const host = requireElement<HTMLDivElement>('#app');
   const statusElement = requireElement<HTMLParagraphElement>('#status');
   const hpFill = requireElement<HTMLDivElement>('#hp-fill');
@@ -177,6 +190,15 @@ async function bootstrap(): Promise<void> {
   const rmbName = requireElement<HTMLSpanElement>('#rmb-name');
   const rmbChargeFill = requireElement<HTMLDivElement>('#rmb-charge-fill');
   const rmbTimer = requireElement<HTMLSpanElement>('#rmb-timer');
+  const testPanel = requireElement<HTMLElement>('#test-panel');
+  const testLmbSelect = requireElement<HTMLSelectElement>('#test-lmb-select');
+  const testRmbSelect = requireElement<HTMLSelectElement>('#test-rmb-select');
+  const testRuneSelects: HTMLSelectElement[] = [];
+  for (let index = 0; index < 4; index += 1) {
+    testRuneSelects.push(
+      requireElement<HTMLSelectElement>(`#test-rune-${index}`),
+    );
+  }
 
   type TooltipSource = 'ui' | 'ground';
   let tooltipSource: TooltipSource | null = null;
@@ -349,6 +371,8 @@ async function bootstrap(): Promise<void> {
   let username = readStoredUsername();
   let selectedLmb: LmbSpellId = DEFAULT_LOADOUT.lmbSpellId;
   let selectedRmb: RmbSpellId = DEFAULT_LOADOUT.rmbSpellId;
+  let selectedTestRunes: RuneSelection = normalizeRuneSelection([]);
+  let pendingTestRunes: RuneSelection | null = null;
   usernameInput.maxLength = USERNAME_MAX_LENGTH;
   usernameInput.value = username;
 
@@ -381,6 +405,94 @@ async function bootstrap(): Promise<void> {
     rmbButtons.set(spellId, button);
   }
 
+  function addTestOption(
+    select: HTMLSelectElement,
+    value: string,
+    label: string,
+  ): void {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = label;
+    select.appendChild(option);
+  }
+
+  function populateTestPanel(): void {
+    testLmbSelect.replaceChildren();
+    for (const spellId of LMB_SPELL_IDS) {
+      addTestOption(testLmbSelect, spellId, LMB_SPELLS[spellId].name);
+    }
+    testRmbSelect.replaceChildren();
+    for (const spellId of RMB_SPELL_IDS) {
+      addTestOption(testRmbSelect, spellId, RMB_SPELLS[spellId].name);
+    }
+    for (const select of testRuneSelects) {
+      select.replaceChildren();
+      addTestOption(select, '', 'Empty');
+      for (const runeId of RUNE_IDS) {
+        addTestOption(select, runeId, RUNES[runeId].name);
+      }
+    }
+  }
+
+  function writeTestRuneSelects(skipFocused = false): void {
+    testRuneSelects.forEach((select, index) => {
+      if (skipFocused && document.activeElement === select) return;
+      const value = selectedTestRunes[index] ?? '';
+      if (select.value !== value) {
+        select.value = value;
+      }
+    });
+  }
+
+  function syncTestPanelSelects(): void {
+    if (
+      document.activeElement !== testLmbSelect &&
+      testLmbSelect.value !== selectedLmb
+    ) {
+      testLmbSelect.value = selectedLmb;
+    }
+    if (
+      document.activeElement !== testRmbSelect &&
+      testRmbSelect.value !== selectedRmb
+    ) {
+      testRmbSelect.value = selectedRmb;
+    }
+    writeTestRuneSelects(true);
+  }
+
+  function syncTestPanelFromPlayer(player: ClientPlayerState | null): void {
+    if (!testMode) return;
+    if (player !== null) {
+      if (
+        document.activeElement !== testLmbSelect &&
+        isLmbSpellId(player.lmbSpellId)
+      ) {
+        selectedLmb = player.lmbSpellId;
+      }
+      if (
+        document.activeElement !== testRmbSelect &&
+        isRmbSpellId(player.rmbSpellId)
+      ) {
+        selectedRmb = player.rmbSpellId;
+      }
+      const runeState = resolveTestRuneSync(
+        [player.rune0, player.rune1, player.rune2, player.rune3],
+        { selected: selectedTestRunes, pending: pendingTestRunes },
+      );
+      selectedTestRunes = runeState.selected;
+      pendingTestRunes = runeState.pending;
+    }
+    syncTestPanelSelects();
+  }
+
+  if (testMode) {
+    populateTestPanel();
+    testPanel.hidden = false;
+    testLmbSelect.value = selectedLmb;
+    testRmbSelect.value = selectedRmb;
+    writeTestRuneSelects();
+  }
+
   const renderer = await SceneRenderer.create(host);
   const interpolation = new InterpolationBuffer();
   const input: InputState = {
@@ -411,7 +523,7 @@ async function bootstrap(): Promise<void> {
   let room: Room;
   try {
     const client = new Client(SERVER_URL);
-    room = await client.joinOrCreate(ROOM_NAME, {});
+    room = await client.joinOrCreate(roomNameForPathname(pathname), {});
   } catch (error) {
     console.error(error);
     statusElement.textContent = 'Connection failed — is the server running?';
@@ -562,11 +674,28 @@ async function bootstrap(): Promise<void> {
     room.send(CLIENT_MESSAGES.LOADOUT, message);
   }
 
+  function sendTestRunes(): void {
+    if (!connected) return;
+    pendingTestRunes = selectedTestRunes;
+    const message: TestRunesMessage = {
+      runes: [
+        selectedTestRunes[0] ?? null,
+        selectedTestRunes[1] ?? null,
+        selectedTestRunes[2] ?? null,
+        selectedTestRunes[3] ?? null,
+      ],
+    };
+    room.send(CLIENT_MESSAGES.TEST_RUNES, message);
+  }
+
   function selectLoadout(lmb: LmbSpellId, rmb: RmbSpellId): void {
     if (!isSeated) return;
     selectedLmb = lmb;
     selectedRmb = rmb;
     updateSpellButtons();
+    if (testMode) {
+      syncTestPanelSelects();
+    }
     sendLoadout();
   }
 
@@ -822,6 +951,9 @@ async function bootstrap(): Promise<void> {
           overloaded: local.player.overloaded,
           alive: local.player.alive,
           lastProcessedSeq: local.player.lastProcessedSeq,
+          dashRemaining: local.player.dashRemaining,
+          dashDirX: local.player.dashDirX,
+          dashDirY: local.player.dashDirY,
         };
         if (predictor === null) {
           predictor = new LocalPredictor(snapshot, state.simulationTime);
@@ -840,6 +972,7 @@ async function bootstrap(): Promise<void> {
       interpolation.clear();
     }
 
+    syncTestPanelFromPlayer(latestLocal);
     updateHud(latestLocal);
     updateBanner();
     updateOverlay(latestLocal);
@@ -891,6 +1024,45 @@ async function bootstrap(): Promise<void> {
     const message: ReviveMessage = {};
     room.send(CLIENT_MESSAGES.REVIVE, message);
   });
+
+  if (testMode) {
+    testLmbSelect.addEventListener('change', () => {
+      const value = testLmbSelect.value;
+      if (!isLmbSpellId(value)) {
+        testLmbSelect.value = selectedLmb;
+        return;
+      }
+      if (!isSeated) {
+        testLmbSelect.value = selectedLmb;
+        return;
+      }
+      selectLoadout(value, selectedRmb);
+    });
+    testRmbSelect.addEventListener('change', () => {
+      const value = testRmbSelect.value;
+      if (!isRmbSpellId(value)) {
+        testRmbSelect.value = selectedRmb;
+        return;
+      }
+      if (!isSeated) {
+        testRmbSelect.value = selectedRmb;
+        return;
+      }
+      selectLoadout(selectedLmb, value);
+    });
+    testRuneSelects.forEach((select, slotIndex) => {
+      select.addEventListener('change', () => {
+        const runeId = isRuneId(select.value) ? select.value : null;
+        selectedTestRunes = applyRuneSelection(
+          selectedTestRunes,
+          slotIndex,
+          runeId,
+        );
+        writeTestRuneSelects();
+        sendTestRunes();
+      });
+    });
+  }
 
   function fixedTick(): void {
     if (!connected) {

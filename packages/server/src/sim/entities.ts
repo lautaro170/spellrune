@@ -216,6 +216,12 @@ export interface PlayerSim {
   lastDamageAt: number;
   lastStaminaSpendAt: number;
   dashReadyAt: number;
+  /** Distance left in the active swept dash; 0 when not dashing. */
+  dashRemaining: number;
+  dashDirX: number;
+  dashDirY: number;
+  /** Speed locked in at dash start (units/sec); 0 when not dashing. */
+  dashSpeed: number;
   respawnAt: number | null;
   protectedUntil: number;
   overtimeDeaths: number;
@@ -293,6 +299,10 @@ export function createPlayerSim(
     lastDamageAt: -Infinity,
     lastStaminaSpendAt: -Infinity,
     dashReadyAt: 0,
+    dashRemaining: 0,
+    dashDirX: 0,
+    dashDirY: 0,
+    dashSpeed: 0,
     respawnAt: null,
     protectedUntil: 0,
     overtimeDeaths: 0,

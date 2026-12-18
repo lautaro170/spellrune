@@ -16,12 +16,18 @@ import {
   add,
   circleIntersectsConvex,
   convexPolygonMinThickness,
+  dot,
+  ensureCcw,
   findNearestOpenFloor,
   fromAngle,
   isOpenFloor,
+  isRuneId,
   moveCircle,
+  normalize,
+  resolveCircleConvex,
   resolveCircleInsideConvex,
   scale,
+  subtract,
   type ConvexCollider,
   type RuneId,
   type InputFrame,
@@ -255,6 +261,7 @@ export class World {
     const player = this.players.get(playerId);
     if (player !== undefined) {
       player.grappleTarget = null;
+      this.clearDash(player);
       this.returnEquippedRunes(player);
     }
     this.players.delete(playerId);
@@ -356,6 +363,50 @@ export class World {
     player.lmbSpellId = lmbSpellId;
     player.rmbSpellId = rmbSpellId;
     return true;
+  }
+
+  /**
+   * Test-room only: directly overwrites the player's four rune slots without
+   * consulting the rune pool or the alive lock, then recomputes derived stats.
+   * Rejects malformed, unknown, or duplicate slot arrays without mutating
+   * state. Never used by normal matches.
+   */
+  setTestRunes(playerId: number, runes: readonly (RuneId | null)[]): boolean {
+    const player = this.players.get(playerId);
+    if (player === undefined || runes.length !== 4) {
+      return false;
+    }
+    const seen = new Set<RuneId>();
+    for (const runeId of runes) {
+      if (runeId === null) {
+        continue;
+      }
+      if (!isRuneId(runeId) || seen.has(runeId)) {
+        return false;
+      }
+      seen.add(runeId);
+    }
+    player.runes = [
+      runes[0] ?? null,
+      runes[1] ?? null,
+      runes[2] ?? null,
+      runes[3] ?? null,
+    ];
+    recomputeStats(player);
+    return true;
+  }
+
+  /**
+   * Test-room only: clears equipped rune slots without touching the rune pool
+   * (test-only runes are applied outside pool ownership) and recomputes stats.
+   */
+  clearTestRunes(playerId: number): void {
+    const player = this.players.get(playerId);
+    if (player === undefined) {
+      return;
+    }
+    player.runes = [null, null, null, null];
+    recomputeStats(player);
   }
 
   /** Sets the synced username while dead or unspawned; locked while alive. */
@@ -607,6 +658,7 @@ export class World {
     player.pullSourceId = null;
     player.pullTimeLeft = 0;
     player.grappleTarget = null;
+    this.clearDash(player);
     if (player.alive) {
       player.hp = 0;
       this.killPlayer(player);
@@ -1294,20 +1346,37 @@ export class World {
 
     const moveLength = Math.hypot(moveX, moveY);
     let direction: Vec2 | null = null;
+    let dashDirection: Vec2 | null = null;
     if (moveLength > 1e-9) {
       const factor = moveLength > 1 ? 1 / moveLength : 1;
       direction = { x: moveX * factor, y: moveY * factor };
+      // Dashing uses the full unit direction even for fractional analog input.
+      dashDirection = { x: moveX / moveLength, y: moveY / moveLength };
+    }
+
+    if (movementSuppressed && player.dashRemaining > TIME_EPSILON) {
+      // Grapple/pull displacement takes over; the remaining dash is cancelled.
+      this.clearDash(player);
+    }
+
+    const canStartDash =
+      !movementSuppressed &&
+      wantsDash &&
+      player.dashRemaining <= TIME_EPSILON &&
+      !player.overloaded &&
+      player.stamina > TIME_EPSILON &&
+      this.now + TIME_EPSILON >= player.dashReadyAt;
+
+    if (canStartDash) {
+      this.performDash(player, dashDirection);
     }
 
     if (
       !movementSuppressed &&
-      wantsDash &&
-      !player.overloaded &&
-      player.stamina > TIME_EPSILON &&
-      this.now + TIME_EPSILON >= player.dashReadyAt
+      player.dashRemaining > TIME_EPSILON
     ) {
-      this.performDash(player, direction);
-    } else if (!movementSuppressed && direction !== null) {
+      this.updateDash(player);
+    } else if (!movementSuppressed && !canStartDash && direction !== null) {
       const delta = {
         x: direction.x * player.stats.moveSpeed * SIM_DT_SEC,
         y: direction.y * player.stats.moveSpeed * SIM_DT_SEC,
@@ -1524,38 +1593,87 @@ export class World {
       player.protectedUntil = this.now;
     }
 
+    player.dashDirX = direction.x;
+    player.dashDirY = direction.y;
+    player.dashRemaining = player.stats.dashDistance;
+    player.dashSpeed = player.stats.dashDistance / BASE_STATS.dashDurationSec;
+  }
+
+  /** Advances an active dash by one swept tick along its locked direction. */
+  private updateDash(player: PlayerSim): boolean {
+    if (player.dashRemaining <= TIME_EPSILON) {
+      this.clearDash(player);
+      return false;
+    }
+    const direction = { x: player.dashDirX, y: player.dashDirY };
+    const speed = player.dashSpeed;
+    const intended = Math.min(speed * SIM_DT_SEC, player.dashRemaining);
     const radius = player.stats.radius;
-    const delta = {
-      x: direction.x * player.stats.dashDistance,
-      y: direction.y * player.stats.dashDistance,
-    };
     const from = { x: player.x, y: player.y };
 
-    if (!player.stats.phaseStride) {
+    if (player.stats.phaseStride) {
+      this.movePhaseStride(player, direction, intended, from);
+    } else {
       const moved = moveCircle(
         this.mapData,
         from,
-        delta,
+        { x: direction.x * intended, y: direction.y * intended },
         radius,
         this.dynamicColliders(),
       );
       player.x = moved.position.x;
       player.y = moved.position.y;
-      return;
     }
 
+    const movedDistance = Math.hypot(
+      player.x - from.x,
+      player.y - from.y,
+    );
+    if (movedDistance < intended - 1e-4) {
+      this.clearDash(player);
+      return true;
+    }
+
+    // A Phase Stride wall-clearance push can move farther than the tick's
+    // intended step; charge the actual distance so total dash displacement
+    // cannot inflate.
+    const consumed = movedDistance > intended ? movedDistance : intended;
+    player.dashRemaining -= consumed;
+    if (player.dashRemaining <= TIME_EPSILON) {
+      this.clearDash(player);
+    }
+    return true;
+  }
+
+  private movePhaseStride(
+    player: PlayerSim,
+    direction: Vec2,
+    distance: number,
+    from: Vec2,
+  ): void {
+    const radius = player.stats.radius;
+    const delta = {
+      x: direction.x * distance,
+      y: direction.y * distance,
+    };
     const thinLimit = RUNE_TUNING.phaseStride.thinWallMaxThickness;
     const blockingStatic: ConvexCollider[] = [];
     const ignoredColliders: ConvexCollider[] = [];
     for (const collider of this.mapData.colliders) {
       if (convexPolygonMinThickness(collider.vertices) <= thinLimit + 1e-6) {
-        ignoredColliders.push(collider);
+        ignoredColliders.push({
+          ...collider,
+          vertices: ensureCcw(collider.vertices),
+        });
       } else {
         blockingStatic.push(collider);
       }
     }
     for (const wall of this.runicWalls.values()) {
-      ignoredColliders.push(wall.collider);
+      ignoredColliders.push({
+        ...wall.collider,
+        vertices: ensureCcw(wall.collider.vertices),
+      });
     }
 
     let position = moveCircle(
@@ -1565,30 +1683,16 @@ export class World {
       radius,
     ).position;
 
-    // Push out of every ignored thin/Runic wall along the dash direction so
-    // the endpoint lands beyond the wall instead of inside it.
+    // Exit any overlapping ignored thin/Runic collider through its nearest
+    // forward-facing clearance plane so a shallow contact cannot lurch far.
+    const dashDirection = normalize(direction);
     for (const ignored of ignoredColliders) {
-      let guard = 0;
-      while (
-        circleIntersectsConvex(position, radius, ignored.vertices) &&
-        guard < 600
-      ) {
-        position = add(position, scale(direction, 1));
-        guard += 1;
-      }
-      if (circleIntersectsConvex(position, radius, ignored.vertices)) {
-        const rescued = findNearestOpenFloor(
-          this.mapData,
-          position,
-          radius,
-          this.dynamicColliders(),
-          { maxDistance: 512, step: 8 },
-        );
-        if (rescued !== null) {
-          position = rescued;
-        }
-        break;
-      }
+      position = this.exitPhaseStrideCollider(
+        position,
+        radius,
+        ignored,
+        dashDirection,
+      );
     }
 
     // Stay inside the arena boundary after any far-edge push.
@@ -1623,6 +1727,65 @@ export class World {
 
     player.x = position.x;
     player.y = position.y;
+  }
+
+  /**
+   * Bounded Phase Stride exit: push the circle out through the forward-facing
+   * edge that clears the polygon with the smallest push. Falls back to the
+   * nearest valid exit when no single edge plane is clear.
+   */
+  private exitPhaseStrideCollider(
+    position: Vec2,
+    radius: number,
+    collider: ConvexCollider,
+    direction: Vec2,
+  ): Vec2 {
+    const polygon = collider.vertices;
+    if (!circleIntersectsConvex(position, radius, polygon)) {
+      return position;
+    }
+
+    const clearance = radius + 1e-4;
+    const candidates: Array<{ readonly position: Vec2; readonly push: number }> =
+      [];
+    for (let i = 0; i < polygon.length; i += 1) {
+      const a = polygon[i];
+      const b = polygon[(i + 1) % polygon.length];
+      if (a === undefined || b === undefined) {
+        continue;
+      }
+      const edge = subtract(b, a);
+      const outward = normalize({ x: edge.y, y: -edge.x });
+      if (dot(outward, direction) <= 1e-9) {
+        continue;
+      }
+      const signedDistance = dot(subtract(position, a), outward);
+      const push = clearance - signedDistance;
+      if (push <= 0) {
+        continue;
+      }
+      candidates.push({
+        position: add(position, scale(outward, push)),
+        push,
+      });
+    }
+    candidates.sort((left, right) => left.push - right.push);
+    for (const candidate of candidates) {
+      if (!circleIntersectsConvex(candidate.position, radius, polygon)) {
+        return candidate.position;
+      }
+    }
+
+    // Nearest valid exit; the caller's open-floor rescue catches any residual
+    // overlap.
+    return resolveCircleConvex(position, radius, polygon).position;
+  }
+
+  private clearDash(player: PlayerSim): void {
+    player.dashRemaining = 0;
+    player.dashDirX = 0;
+    player.dashDirY = 0;
+    player.dashSpeed = 0;
   }
 
   spendStamina(player: PlayerSim, cost: number): void {
@@ -1666,6 +1829,7 @@ export class World {
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;
+    this.clearDash(player);
     player.inputQueue = [];
     player.lastProcessedSeq = Math.max(
       player.lastProcessedSeq,
@@ -1745,6 +1909,7 @@ export class World {
     player.knockbackX = 0;
     player.knockbackY = 0;
     player.knockbackTimeLeft = 0;
+    this.clearDash(player);
     player.protectedUntil = this.now + player.stats.respawnProtectionSec;
     player.inputQueue = [];
     player.lastProcessedSeq = Math.max(

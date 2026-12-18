@@ -5,6 +5,7 @@ import {
   SIM_DT_SEC,
   STARTER_MAP,
   createCollider,
+  isOpenFloor,
   makeObbVertices,
   vec,
   type InputFrame,
@@ -14,6 +15,7 @@ import { World } from '../sim/World.js';
 import { tryConsumeIcd } from './registry.js';
 
 const OPEN_MAP: MapData = { ...STARTER_MAP, colliders: [], camps: [], sanctums: [] };
+const DASH_TICKS = Math.ceil(BASE_STATS.dashDurationSec / SIM_DT_SEC);
 
 function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
   return {
@@ -192,7 +194,7 @@ describe('Tier 1 cast runes', () => {
       strider.id,
       input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 1000, aimY: 0 }),
     );
-    thinWorld.step();
+    stepMany(thinWorld, DASH_TICKS);
     expect(strider.x).toBeGreaterThanOrEqual(212 + 20 - 0.01);
 
     const thickWall = createCollider(
@@ -208,8 +210,53 @@ describe('Tier 1 cast runes', () => {
       blocked.id,
       input(0, { pressedMask: INPUT_PRESSED.DASH, aimX: 1000, aimY: 0 }),
     );
-    thickWorld.step();
+    stepMany(thickWorld, DASH_TICKS);
     expect(blocked.x).toBeLessThanOrEqual(160 - 20 + 0.01);
+  });
+
+  it('Phase Stride exits a shallow-angle thin wall contact with a bounded push', () => {
+    const thinWall = createCollider(
+      'shallow-thin-wall',
+      'sanctum-wall',
+      makeObbVertices(vec(150, 0), 300, 12, 0),
+    );
+    const map: MapData = { ...STARTER_MAP, colliders: [thinWall] };
+    const world = new World({ seed: 1, mapData: map });
+    // Starts just above the wall's inflated top clearance plane
+    // (y = 12 + radius); the dash then dips shallowly into the wall.
+    const start = { x: -120, y: 33 };
+    expect(isOpenFloor(map, start, BASE_STATS.radius)).toBe(true);
+    const strider = world.addPlayer('strider', start);
+    world.grantRune(strider.id, 'phase-stride');
+    const angle = -0.03;
+    world.enqueueInput(
+      strider.id,
+      input(0, {
+        pressedMask: INPUT_PRESSED.DASH,
+        moveX: Math.cos(angle),
+        moveY: Math.sin(angle),
+      }),
+    );
+    world.step();
+
+    const expectedStep =
+      (BASE_STATS.dashDistance / BASE_STATS.dashDurationSec) * SIM_DT_SEC;
+    const displacement = Math.hypot(strider.x - start.x, strider.y - start.y);
+    // The old repeated +1 push loop lurched hundreds of units along the
+    // shallow dash direction before clearing the wall.
+    expect(displacement).toBeLessThan(expectedStep + 2 * BASE_STATS.radius + 10);
+    expect(strider.y).toBeCloseTo(-(12 + BASE_STATS.radius), 2);
+    expect(strider.x).toBeCloseTo(
+      start.x + expectedStep * Math.cos(angle),
+      4,
+    );
+    expect(
+      isOpenFloor(map, { x: strider.x, y: strider.y }, BASE_STATS.radius),
+    ).toBe(true);
+    expect(strider.dashRemaining).toBeCloseTo(
+      BASE_STATS.dashDistance - displacement,
+      4,
+    );
   });
 
   it('Vampiric Spark heals a fraction of actual damage and respects its ICD', () => {

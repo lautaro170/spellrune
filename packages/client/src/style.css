@@ -619,3 +619,85 @@ h1 {
   background: rgba(30, 41, 59, 0.85);
   cursor: not-allowed;
 }
+
+.test-panel {
+  position: fixed;
+  top: 88px;
+  left: 20px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 248px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid rgba(83, 214, 255, 0.25);
+  border-radius: 12px;
+  color: #cbd5e1;
+  background: rgba(8, 15, 28, 0.82);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.test-panel[hidden] {
+  display: none;
+}
+
+.test-panel__heading {
+  margin: 0 0 2px;
+  color: #9fe6ff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.test-panel__field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.test-panel__field select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid rgba(83, 214, 255, 0.35);
+  border-radius: 6px;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
+  background: rgba(15, 23, 42, 0.9);
+}
+
+.test-panel__field select:focus-visible {
+  outline: 2px solid #53d6ff;
+  outline-offset: 1px;
+}
+
+.test-panel__runes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+
+.test-panel__runes .test-panel__field {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.test-panel__runes .test-panel__field select {
+  width: 100%;
+}
