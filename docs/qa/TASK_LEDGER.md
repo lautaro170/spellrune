@@ -25,9 +25,9 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
 | BUG-004 | done | Medium | Client/render + schema projection | Hawk Eye rune does not zoom out the local player's camera | orchestrator | Committed `c205ec1`. Camera scale uses authoritative `visionMultiplier` (5 camera tests + 3 projection/AOI tests); reviewer APPROVE; full gate 29 files/226 tests + lint/typecheck/build + online smoke/QA PASS. |
 | BUG-005 | done | Medium | Simulation/combat utility + tuning | Astral Hook vs wall teleports the caster instantly instead of pulling them quickly toward the wall | orchestrator | Committed `f20ed56`. Tick pull at 800 u/s toward clearance, boundary/Runic Wall edge tests (6 tests), no teleport; reviewer APPROVE after boundary-normal fix; full gate + smoke/QA PASS. |
-| FEAT-003 | ready | Medium | Client routing/UI + protocol + test room | `/test` test room with free rune/spell editing and a dummy enemy | orchestrator | Assumptions recorded below; waits for BUG-004/BUG-005 to avoid shared-file conflicts. |
-| BUG-006 | triage | Medium | Simulation core + client prediction + schema projection | Dash feels clunky / instant teleport instead of a fluid dash | orchestrator | `World.performDash` and `LocalPredictor` apply full `dashDistance` in one tick and ignore `BASE_STATS.dashDurationSec = 0.12`; plan to integrate dash over duration with client prediction sync. |
-| FEAT-004 | needs-decision | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Awaiting owner clarification: 25% smaller linear dimensions (circumradius ×0.75, area ×0.5625) vs 25% smaller area (circumradius ×√0.75 ≈0.866, side length ×0.866). |
+| FEAT-003 | done | Medium | Client routing/UI + protocol + test room | `/test` test room with free rune/spell editing and a dummy enemy | orchestrator | Committed `d5d3a0a`. Headless 20 tests + lint/typecheck/build + full suite 267 tests + online `scripts/qa/feat-003-online.mjs` `ok:true` + `smoke:m4` PASS; reviewer APPROVE after fixes. |
+| BUG-006 | done | Medium | Simulation core + client prediction + schema projection | Dash feels clunky / instant teleport instead of a fluid dash | orchestrator | Committed `d5d3a0a`. 4-tick swept dash (61.111×3 + 36.667), locked normalized direction/speed, client predictor mid-dash reconcile; reviewer findings fixed (bounded Phase Stride exit, fractional input, locked dashSpeed); full gate 34 files/267 tests + lint/typecheck/build + smoke/QA PASS. |
+| FEAT-004 | done | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Committed `68db1fd`. Owner ruling recorded (side ×0.75, area ×0.5625; proportional sanctums/pillars; wisp camps on side-midpoint axes at 0.86 inradius); `tests/feat004-map-scale.test.ts` 6 tests + map/bug005 tests 18 passed; full gate 267 tests + smoke/QA PASS; reviewer provisional APPROVE with low cosmetic notes accepted. |
 
 ### BUG-001 — Projectile display feels slightly laggy in multiplayer playtest
 
@@ -271,7 +271,7 @@ Changing enemy-player pull speed/duration/stop distance, hook flight speed/range
 
 ## FEAT-003 — `/test` test room with free rune/spell editing and dummy enemy
 
-- **Status:** ready
+- **Status:** done (`d5d3a0a`)
 - **Severity:** Medium
 - **Primary subsystem:** Client routing/UI (`packages/client/src/main.ts`, `index.html`, `style.css`) + protocol (`packages/shared/src/protocol.ts`) + server room (`packages/server/src/room/ArenaRoom.ts`, `index.ts`, projection)
 - **Secondary subsystem:** QA script / tests
@@ -292,12 +292,12 @@ A test room reachable at the client URL `/test`. There the user can freely chang
 
 **Acceptance criteria**
 
-- [ ] `/test` client route connects to the test room; normal `/` still connects to the normal arena room with unchanged behavior.
-- [ ] Join test room: player is immediately spawned/alive in `playing` state; dummy enemy is present/visible with HP and takes damage from player casts; dummy resets after death without ending/cluttering the room.
-- [ ] Spells can be changed while alive via UI and protocol; authoritative schema reflects the change and the next cast uses the new spell.
-- [ ] Runes can be set per slot (Empty/all 22, no duplicates) while alive via UI and `test-runes`; authoritative schema and stats reflect the change immediately (e.g. Hawk Eye visionMultiplier, Glass Archmage maxHp), and normal rooms reject the message.
-- [ ] Panel input isolation: interacting with panel/selects never casts/moves/dashes/swaps.
-- [ ] Headless tests for protocol/rune validation and client route/panel helpers; online SDK QA script proves test room join, dummy, loadout/runes messages; normal online smokes still pass; reviewer approves cross-layer diff.
+- [x] `/test` client route connects to the test room; normal `/` still connects to the normal arena room with unchanged behavior.
+- [x] Join test room: player is immediately spawned/alive in `playing` state; dummy enemy is present/visible with HP and takes damage from player casts; dummy resets after death without ending/cluttering the room.
+- [x] Spells can be changed while alive via UI and protocol; authoritative schema reflects the change and the next cast uses the new spell.
+- [x] Runes can be set per slot (Empty/all 22, no duplicates) while alive via UI and `test-runes`; authoritative schema and stats reflect the change immediately (e.g. Hawk Eye visionMultiplier, Glass Archmage maxHp), and normal rooms reject the message.
+- [x] Panel input isolation: interacting with panel/selects never casts/moves/dashes/swaps.
+- [x] Headless tests for protocol/rune validation and client route/panel helpers; online SDK QA script proves test room join, dummy, loadout/runes messages; normal online smokes still pass; reviewer approves cross-layer diff.
 
 **Not in scope**
 
@@ -308,10 +308,14 @@ Changing normal matchmaking/loadout locks in the arena room; save/persist test l
 | Date | Worker | Scope | Outcome | Evidence |
 | :--- | :--- | :--- | :--- | :--- |
 | 2026-12-18 | orchestrator | Triage / brief | Ready; assumptions recorded; waiting on BUG-004/BUG-005 shared-file sequencing | This ticket |
+| 2026-12-18 | implementer | Shared test room/protocol/World + test-mode server + client panel/routing/docs/tests (split across workers) | DONE; targeted 20 tests, lint/typecheck/build, 254 tests excluding pending BUG-006 repro; QA script added | `packages/shared/src/testRoom.ts`, `protocol.ts`, `World.ts`, `ArenaRoom.ts`, `index.ts`, client `main.ts`/`index.html`/`style.css`/`ui/testRoom.ts`, README, RULES §9 |
+| 2026-12-18 | reviewer | Cross-layer review + re-review | CHANGES_REQUIRED (normal-room `options.test` leak; test rune validation/teardown; client stale overwrite) → fixed → APPROVE | Reviewer reports |
+| 2026-12-18 | verifier | Headless + live SDK online QA + normal smoke | PASS: `tests` 20, full 254 excl. pending BUG-006; `node scripts/qa/feat-003-online.mjs` `ok:true` (dummy 1000→948, loadout/cooldown, runes validate/apply/clear); `npm run smoke:m4` PASS | Verifier reports |
+| 2026-12-18 | orchestrator | Release gate | PASS: 34 files/267 tests, lint, typecheck, build; `smoke:m4` + feat-001/feat-002/feat-003 online QA PASS; committed `d5d3a0a` | This ticket |
 
 ## BUG-006 — Dash feels clunky / instant teleport instead of a fluid dash
 
-- **Status:** triage
+- **Status:** done (`d5d3a0a`)
 - **Severity:** Medium
 - **Primary subsystem:** Simulation core (`packages/server/src/sim/World.ts`, `entities.ts`) + client prediction (`packages/client/src/net/prediction.ts`) + schema projection (`ArenaState.ts`, `ArenaRoom.ts`, client `net/state.ts`/`main.ts`)
 - **Reported:** 2026-12-18 by user
@@ -326,11 +330,22 @@ A dash is a short continuous swept movement over `BASE_STATS.dashDurationSec` (0
 
 **Acceptance criteria**
 
-- [ ] Reproduction/measurement: one-tick dash no longer moves the full distance; after `ceil(dashDurationSec / SIM_DT_SEC)` ticks total displacement matches `dashDistance` (within tolerance), with per-tick displacement bounded by `dashDistance / dashDurationSec * SIM_DT_SEC + eps`.
-- [ ] Cooldown/stamina/Overload/respawn-protection cancellation still happen once at dash start; second dash during active dash/cooldown is rejected; direction locked; walking input during dash does not alter trajectory.
-- [ ] Phase Stride / anti-trap behavior, Long Dash, Efficient Dash, and collision tests still pass (update existing one-tick dash assertions to match the accepted duration semantics, without weakening them).
-- [ ] Client predictor reproduces the same per-tick dash motion and reconciles mid-dash without snapping/rubber-banding; server schema projection supplies any needed dash state.
-- [ ] Full tests/lint/typecheck/build and online smoke pass; reviewer approves cross-layer diff.
+- [x] Reproduction/measurement: one-tick dash no longer moves the full distance; after `ceil(dashDurationSec / SIM_DT_SEC)` ticks total displacement matches `dashDistance` (within tolerance), with per-tick displacement bounded by `dashDistance / dashDurationSec * SIM_DT_SEC + eps`.
+- [x] Cooldown/stamina/Overload/respawn-protection cancellation still happen once at dash start; second dash during active dash/cooldown is rejected; direction locked; walking input during dash does not alter trajectory.
+- [x] Phase Stride / anti-trap behavior, Long Dash, Efficient Dash, and collision tests still pass (update existing one-tick dash assertions to match the accepted duration semantics, without weakening them).
+- [x] Client predictor reproduces the same per-tick dash motion and reconciles mid-dash without snapping/rubber-banding; server schema projection supplies any needed dash state.
+- [x] Full tests/lint/typecheck/build and online smoke pass; reviewer approves cross-layer diff.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | orchestrator | Triage / brief | Ready; root cause one-tick full-distance `performDash`/`LocalPredictor`, TUNING §3 duration unused | This ticket |
+| 2026-12-18 | verifier | Reproduction `tests/bug006-dash-motion.test.ts` | REPRODUCED: tick 1 moved 220 u vs expected ≤61.111 | `tests/bug006-dash-motion.test.ts` |
+| 2026-12-18 | implementer | Server tick dash + schema/sync + client prediction/reconcile + docs/tests (split continuation) | DONE; 51+ targeted tests, lint/typecheck green | `World.ts`, `entities.ts`, `rmb.ts`, `ArenaState.ts`, `ArenaRoom.ts`, `prediction.ts`, `state.ts`, `main.ts`, RULES §2.5 |
+| 2026-12-18 | reviewer | Review + re-review | CHANGES_REQUIRED (Phase Stride lurch, fractional move normalization, live dash speed) → fixed (bounded forward-edge exit + consumed distance, unit dash direction, locked `dashSpeed`); no remaining blocking finding on re-inspection | Reviewer reports |
+| 2026-12-18 | verifier | Independent `tests/bug006-dash-integration.test.ts` + full targeted run | PASS: 7 files/65 tests; lint/typecheck/build PASS | Verifier report |
+| 2026-12-18 | orchestrator | Release gate | PASS: 34 files/267 tests, lint, typecheck, build; `smoke:m4` + feat-001/feat-002/feat-003 online QA PASS; committed `d5d3a0a` | This ticket |
 
 **Not in scope**
 
@@ -338,7 +353,7 @@ Changing `dashDistance`, `dashDurationSec`, costs, cooldowns, Long/Efficient Das
 
 ## FEAT-004 — Make the map 25% smaller
 
-- **Status:** ready
+- **Status:** done (`68db1fd`)
 - **Severity:** Medium
 - **Primary subsystem:** Shared map geometry (`packages/shared/src/mapData.ts`, `constants.ts`) + tuning/docs/tests
 - **Reported:** 2026-12-18 by user
@@ -356,11 +371,21 @@ Changing `dashDistance`, `dashDurationSec`, costs, cooldowns, Long/Efficient Das
 
 **Acceptance criteria**
 
-- [ ] Triangle bounds side length is 75% of the previous 9089.80 u (≈6817.35 u) and circumradius/inradius follow the 0.75 linear scale; map area becomes 56.25% of previous.
-- [ ] Sanctums and pillars scale/redistribute proportionally with the map; map validation (`validateMap`) passes.
-- [ ] Three wisp camps are centered on the three triangle-side/midpoint axes (not corner/vertex axes), inside the playable region with all mob spawns on open floor.
-- [ ] `docs/TUNING.md` §2/§11 (and docs/RULES if needed) updated to the new dimensions/pacing; tests updated without weakening, plus deterministic coverage for side length, sanctum/pillar scaling, and camp side-center placement.
-- [ ] Full tests/lint/typecheck/build and online smoke pass; reviewer approves map/lifecycle diff.
+- [x] Triangle bounds side length is 75% of the previous 9089.80 u (≈6817.35 u) and circumradius/inradius follow the 0.75 linear scale; map area becomes 56.25% of previous.
+- [x] Sanctums and pillars scale/redistribute proportionally with the map; map validation (`validateMap`) passes.
+- [x] Three wisp camps are centered on the three triangle-side/midpoint axes (not corner/vertex axes), inside the playable region with all mob spawns on open floor.
+- [x] `docs/TUNING.md` §2/§11 (and docs/RULES if needed) updated to the new dimensions/pacing; tests updated without weakening, plus deterministic coverage for side length, sanctum/pillar scaling, and camp side-center placement.
+- [x] Full tests/lint/typecheck/build and online smoke pass; reviewer approves map/lifecycle diff.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-18 | orchestrator | Triage / owner ruling | Ready: side ×0.75 (R 5248→3936), proportional structure scaling, camps on side-midpoint axes | This ticket |
+| 2026-12-18 | implementer | Map geometry + tests + TUNING §2/§11 + bug005 boundary test update | DONE; targeted 20 tests, lint/typecheck/build pass (only known BUG-006 repro red) | `mapData.ts`, `mapData.test.ts`, `docs/TUNING.md`, `tests/bug005-grapple-edge-cases.test.ts` |
+| 2026-12-18 | verifier | Independent `tests/feat004-map-scale.test.ts` | PASS: 6 independent tests + map/bug005 tests 18; lint/typecheck pass; geometry/pacing verified | Verifier report |
+| 2026-12-18 | reviewer | Read-only review | Provisional APPROVE, no blocking findings; low notes accepted (historical ADR baseline note, minimap scale, fixed sanctum marker) | Reviewer report |
+| 2026-12-18 | orchestrator | Release gate | PASS: 34 files/267 tests, lint, typecheck, build; `smoke:m4` + feat-001/feat-002/feat-003 online QA PASS; committed `68db1fd` | This ticket |
 
 **Not in scope**
 
