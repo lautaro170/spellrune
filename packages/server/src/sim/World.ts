@@ -1678,8 +1678,6 @@ export class World {
     player.lastDamageAt = this.now;
     player.lastStaminaSpendAt = -Infinity;
     player.dashReadyAt = this.now;
-    player.lmbReadyAt = this.now;
-    player.rmbReadyAt = this.now;
     player.recallAnchor = null;
     player.counterUntil = 0;
     player.counterInvulnerableUntil = 0;

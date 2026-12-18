@@ -14,6 +14,7 @@ import {
   SIM_DT_SEC,
   STARTER_MAP,
   USERNAME_MAX_LENGTH,
+  WORLD,
   isLmbSpellId,
   isRmbSpellId,
   sanitizeUsername,
@@ -43,11 +44,48 @@ import {
   type RenderExtras,
   type RenderPlayer,
 } from './render/scene.js';
+import {
+  estimateServerTime,
+  findHoveredGroundRune,
+  formatCooldownRemaining,
+  getCooldownInfo,
+  getRuneTooltip,
+  getSpellTooltip,
+  positionTooltip,
+  type CooldownInfo,
+  type Point,
+  type TooltipInfo,
+} from './ui/hud.js';
 import './style.css';
 
 const SERVER_URL =
   import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:2567';
 const USERNAME_STORAGE_KEY = 'spellrune.username';
+const PLACEHOLDER_GLYPH = '✦';
+const INTERACTIVE_HUD_SELECTOR = '.hud--left, .hud--right, .overlay, button, input';
+const TEXT_INPUT_SELECTOR = 'input, textarea, select, [contenteditable]';
+
+function isInteractiveHudTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(INTERACTIVE_HUD_SELECTOR) !== null
+  );
+}
+
+function isTextInputTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest(TEXT_INPUT_SELECTOR) !== null
+  );
+}
+
+function preventPointerFocus(element: HTMLElement): void {
+  const prevent = (event: Event): void => {
+    event.preventDefault();
+  };
+  element.addEventListener('mousedown', prevent);
+  element.addEventListener('pointerdown', prevent);
+}
 
 function readStoredUsername(): string {
   try {
@@ -124,14 +162,154 @@ async function bootstrap(): Promise<void> {
   const overlayRunesElement = requireElement<HTMLDivElement>('#overlay-runes');
   const reviveButton = requireElement<HTMLButtonElement>('#revive-button');
   const usernameInput = requireElement<HTMLInputElement>('#username-input');
+  const tooltipElement = requireElement<HTMLDivElement>('#tooltip');
+  const tooltipTitleElement = requireElement<HTMLSpanElement>('#tooltip-title');
+  const tooltipDescriptionElement = requireElement<HTMLSpanElement>(
+    '#tooltip-description',
+  );
+  const lmbBox = requireElement<HTMLDivElement>('#lmb-box');
+  const lmbGlyph = requireElement<HTMLSpanElement>('#lmb-glyph');
+  const lmbName = requireElement<HTMLSpanElement>('#lmb-name');
+  const lmbChargeFill = requireElement<HTMLDivElement>('#lmb-charge-fill');
+  const lmbTimer = requireElement<HTMLSpanElement>('#lmb-timer');
+  const rmbBox = requireElement<HTMLDivElement>('#rmb-box');
+  const rmbGlyph = requireElement<HTMLSpanElement>('#rmb-glyph');
+  const rmbName = requireElement<HTMLSpanElement>('#rmb-name');
+  const rmbChargeFill = requireElement<HTMLDivElement>('#rmb-charge-fill');
+  const rmbTimer = requireElement<HTMLSpanElement>('#rmb-timer');
 
-  const runeSlots: HTMLDivElement[] = [];
+  type TooltipSource = 'ui' | 'ground';
+  let tooltipSource: TooltipSource | null = null;
+  let tooltipContentKey = '';
+  let tooltipSize: { width: number; height: number } = { width: 0, height: 0 };
+  let activeUiTooltip: {
+    getInfo: () => TooltipInfo | null;
+    pointer: Point;
+  } | null = null;
+
+  function placeTooltip(pointer: Point): void {
+    const position = positionTooltip(pointer, tooltipSize, {
+      width: window.innerWidth,
+      height: window.innerHeight,
+    });
+    tooltipElement.style.left = `${position.x}px`;
+    tooltipElement.style.top = `${position.y}px`;
+  }
+
+  function renderTooltip(
+    info: TooltipInfo,
+    pointer: Point,
+    source: TooltipSource,
+  ): void {
+    const contentKey = `${source}\u0000${info.title}\u0000${info.description}`;
+    if (tooltipSource !== source || tooltipContentKey !== contentKey) {
+      tooltipSource = source;
+      tooltipContentKey = contentKey;
+      tooltipTitleElement.textContent = info.title;
+      tooltipDescriptionElement.textContent = info.description;
+      tooltipElement.hidden = false;
+      tooltipSize = {
+        width: tooltipElement.offsetWidth,
+        height: tooltipElement.offsetHeight,
+      };
+    }
+    placeTooltip(pointer);
+  }
+
+  function hideTooltip(source?: TooltipSource): void {
+    if (source === undefined || source === 'ui') {
+      activeUiTooltip = null;
+    }
+    if (source !== undefined && tooltipSource !== source) {
+      return;
+    }
+    tooltipSource = null;
+    tooltipContentKey = '';
+    tooltipElement.hidden = true;
+  }
+
+  function showUiTooltip(info: TooltipInfo | null, pointer: Point): void {
+    if (info === null) {
+      hideTooltip('ui');
+      return;
+    }
+    renderTooltip(info, pointer, 'ui');
+  }
+
+  function refreshUiTooltip(): void {
+    const active = activeUiTooltip;
+    if (tooltipSource !== 'ui' || active === null) {
+      return;
+    }
+    const info = active.getInfo();
+    if (info === null) {
+      hideTooltip('ui');
+      return;
+    }
+    renderTooltip(info, active.pointer, 'ui');
+  }
+
+  function showGroundTooltip(info: TooltipInfo | null, pointer: Point): void {
+    if (tooltipSource === 'ui') {
+      return;
+    }
+    if (info === null) {
+      hideTooltip('ground');
+      return;
+    }
+    renderTooltip(info, pointer, 'ground');
+  }
+
+  function bindTooltipTarget(
+    element: HTMLElement,
+    getInfo: () => TooltipInfo | null,
+  ): void {
+    const showAt = (pointer: Point): void => {
+      activeUiTooltip = { getInfo, pointer };
+      showUiTooltip(getInfo(), pointer);
+    };
+    element.addEventListener('mouseenter', (event) => {
+      showAt({ x: event.clientX, y: event.clientY });
+    });
+    element.addEventListener('mousemove', (event) => {
+      showAt({ x: event.clientX, y: event.clientY });
+    });
+    element.addEventListener('mouseleave', () => hideTooltip('ui'));
+    element.addEventListener('focus', () => {
+      const rect = element.getBoundingClientRect();
+      showAt({ x: rect.left + rect.width / 2, y: rect.top });
+    });
+    element.addEventListener('blur', () => hideTooltip('ui'));
+  }
+
+  interface RuneBoxView {
+    readonly box: HTMLDivElement;
+    readonly glyph: HTMLSpanElement;
+    readonly name: HTMLSpanElement;
+  }
+
+  const hudRuneBoxes: RuneBoxView[] = [];
   for (let index = 0; index < 4; index += 1) {
-    const slot = document.createElement('div');
-    slot.className = 'rune-slot rune-slot--empty';
-    slot.textContent = '—';
-    runesElement.appendChild(slot);
-    runeSlots.push(slot);
+    const box = document.createElement('div');
+    box.className = 'rune-box rune-box--empty';
+    box.tabIndex = 0;
+    box.dataset.slot = String(index);
+    box.setAttribute('aria-label', `Rune slot ${index + 1}: empty`);
+    const badge = document.createElement('span');
+    badge.className = 'rune-box__badge';
+    badge.textContent = String(index + 1);
+    const glyph = document.createElement('span');
+    glyph.className = 'rune-box__glyph';
+    glyph.setAttribute('aria-hidden', 'true');
+    glyph.textContent = '—';
+    const name = document.createElement('span');
+    name.className = 'rune-box__name';
+    name.textContent = '—';
+    box.append(badge, glyph, name);
+    runesElement.appendChild(box);
+    hudRuneBoxes.push({ box, glyph, name });
+    preventPointerFocus(box);
+    bindTooltipTarget(box, () => getRuneTooltip(box.dataset.runeId ?? ''));
   }
   const stonePips: HTMLSpanElement[] = [];
   for (const name of ['Sulfur', 'Mercury', 'Salt']) {
@@ -147,9 +325,23 @@ async function bootstrap(): Promise<void> {
     const slot = document.createElement('div');
     slot.className = 'rune-slot rune-slot--empty';
     slot.textContent = '—';
+    slot.tabIndex = 0;
+    slot.dataset.runeId = '';
     overlayRunesElement.appendChild(slot);
     overlayRuneSlots.push(slot);
+    bindTooltipTarget(slot, () => getRuneTooltip(slot.dataset.runeId ?? ''));
   }
+
+  preventPointerFocus(lmbBox);
+  preventPointerFocus(rmbBox);
+  bindTooltipTarget(lmbBox, () => {
+    const spellId = lmbBox.dataset.spellId;
+    return spellId === undefined ? null : getSpellTooltip(spellId);
+  });
+  bindTooltipTarget(rmbBox, () => {
+    const spellId = rmbBox.dataset.spellId;
+    return spellId === undefined ? null : getSpellTooltip(spellId);
+  });
 
   let isSeated = false;
   let overlayVisible = false;
@@ -168,6 +360,9 @@ async function bootstrap(): Promise<void> {
     button.textContent = LMB_SPELLS[spellId].name;
     button.dataset.spellId = spellId;
     button.addEventListener('click', () => selectLoadout(spellId, selectedRmb));
+    bindTooltipTarget(button, () =>
+      getSpellTooltip(button.dataset.spellId ?? ''),
+    );
     lmbSelector.appendChild(button);
     lmbButtons.set(spellId, button);
   }
@@ -179,6 +374,9 @@ async function bootstrap(): Promise<void> {
     button.textContent = RMB_SPELLS[spellId].name;
     button.dataset.spellId = spellId;
     button.addEventListener('click', () => selectLoadout(selectedLmb, spellId));
+    bindTooltipTarget(button, () =>
+      getSpellTooltip(button.dataset.spellId ?? ''),
+    );
     rmbSelector.appendChild(button);
     rmbButtons.set(spellId, button);
   }
@@ -224,8 +422,117 @@ async function bootstrap(): Promise<void> {
   let predictor: LocalPredictor | null = null;
   let localKey: string | null = null;
   let latestLocal: ClientPlayerState | null = null;
+  let lastStateWallMs = performance.now();
   let inputSeq = 0;
   let accumulator = 0;
+
+  interface SpellBoxView {
+    readonly box: HTMLDivElement;
+    readonly glyph: HTMLSpanElement;
+    readonly name: HTMLSpanElement;
+    readonly chargeFill: HTMLDivElement;
+    readonly timer: HTMLSpanElement;
+  }
+  const lmbView: SpellBoxView = {
+    box: lmbBox,
+    glyph: lmbGlyph,
+    name: lmbName,
+    chargeFill: lmbChargeFill,
+    timer: lmbTimer,
+  };
+  const rmbView: SpellBoxView = {
+    box: rmbBox,
+    glyph: rmbGlyph,
+    name: rmbName,
+    chargeFill: rmbChargeFill,
+    timer: rmbTimer,
+  };
+
+  function setSpellBoxCooldown(
+    view: SpellBoxView,
+    cooldown: CooldownInfo | null,
+  ): void {
+    if (cooldown === null || !cooldown.active) {
+      view.box.classList.remove('spell-box--cooldown');
+      view.chargeFill.style.height = '0%';
+      view.timer.hidden = true;
+      view.timer.textContent = '';
+      return;
+    }
+    view.box.classList.add('spell-box--cooldown');
+    view.chargeFill.style.height = `${cooldown.progress * 100}%`;
+    view.timer.hidden = false;
+    view.timer.textContent = formatCooldownRemaining(cooldown.remaining);
+  }
+
+  function updateSpellBox(
+    view: SpellBoxView,
+    player: ClientPlayerState | null,
+    spellId: string,
+    readyAt: number,
+    cooldownSec: number,
+    now: number,
+    overloaded: boolean,
+  ): void {
+    if (player === null) {
+      view.box.classList.add('spell-box--empty');
+      view.box.classList.remove(
+        'spell-box--cooldown',
+        'spell-box--overloaded',
+      );
+      view.box.removeAttribute('data-spell-id');
+      view.glyph.textContent = '—';
+      view.name.textContent = '—';
+      setSpellBoxCooldown(view, null);
+      return;
+    }
+    if (view.box.dataset.spellId !== spellId) {
+      const tooltip = getSpellTooltip(spellId);
+      const name = tooltip === null ? formatSpell(spellId) : tooltip.title;
+      view.box.dataset.spellId = spellId;
+      view.box.classList.remove('spell-box--empty');
+      view.glyph.textContent = PLACEHOLDER_GLYPH;
+      view.name.textContent = name;
+    }
+    view.box.classList.toggle('spell-box--overloaded', overloaded);
+    setSpellBoxCooldown(
+      view,
+      getCooldownInfo(readyAt, cooldownSec, now),
+    );
+  }
+
+  function updateSpellBoxes(): void {
+    const player = latestLocal;
+    if (player === null) {
+      updateSpellBox(lmbView, null, '', 0, 0, 0, false);
+      updateSpellBox(rmbView, null, '', 0, 0, 0, false);
+      return;
+    }
+    const running = uiState.phase === 'playing' || uiState.phase === 'overtime';
+    const now = estimateServerTime(
+      uiState.simulationTime,
+      performance.now() - lastStateWallMs,
+      running,
+    );
+    updateSpellBox(
+      lmbView,
+      player,
+      player.lmbSpellId,
+      player.lmbReadyAt,
+      player.lmbCooldownSec,
+      now,
+      player.overloaded,
+    );
+    updateSpellBox(
+      rmbView,
+      player,
+      player.rmbSpellId,
+      player.rmbReadyAt,
+      player.rmbCooldownSec,
+      now,
+      false,
+    );
+  }
 
   room.onMessage(SERVER_MESSAGES.WELCOME, (message: WelcomeMessage) => {
     isSeated = message.seated;
@@ -276,6 +583,27 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  function updateRuneBox(
+    view: RuneBoxView,
+    index: number,
+    runeId: string,
+  ): void {
+    if (runeId === '') {
+      view.box.classList.add('rune-box--empty');
+      view.box.removeAttribute('data-rune-id');
+      view.glyph.textContent = '—';
+      view.name.textContent = '—';
+      view.box.setAttribute('aria-label', `Rune slot ${index + 1}: empty`);
+      return;
+    }
+    const name = RUNES[runeId as RuneId]?.name ?? runeId;
+    view.box.classList.remove('rune-box--empty');
+    view.box.dataset.runeId = runeId;
+    view.glyph.textContent = PLACEHOLDER_GLYPH;
+    view.name.textContent = name;
+    view.box.setAttribute('aria-label', `Rune slot ${index + 1}: ${name}`);
+  }
+
   function updateHud(player: ClientPlayerState | null): void {
     statusElement.textContent = connected
       ? `${uiState.phase} · tick ${Math.floor(uiState.simulationTime * 30)} · ${uiState.connectedPlayers} seats`
@@ -292,10 +620,9 @@ async function bootstrap(): Promise<void> {
           : uiState.phase === 'ended'
             ? 'Match ended'
             : 'Spectating';
-      for (const slot of runeSlots) {
-        slot.textContent = '—';
-        slot.className = 'rune-slot rune-slot--empty';
-      }
+      hudRuneBoxes.forEach((view, index) => {
+        updateRuneBox(view, index, '');
+      });
       for (const pip of stonePips) {
         pip.className = 'stone-pip';
       }
@@ -320,15 +647,8 @@ async function bootstrap(): Promise<void> {
         : 'Waiting to spawn';
 
     const runeIds = [player.rune0, player.rune1, player.rune2, player.rune3];
-    runeSlots.forEach((slot, index) => {
-      const runeId = runeIds[index] ?? '';
-      if (runeId === '') {
-        slot.textContent = '—';
-        slot.className = 'rune-slot rune-slot--empty';
-      } else {
-        slot.textContent = RUNES[runeId as RuneId]?.name ?? runeId;
-        slot.className = 'rune-slot';
-      }
+    hudRuneBoxes.forEach((view, index) => {
+      updateRuneBox(view, index, runeIds[index] ?? '');
     });
     stonePips.forEach((pip, index) => {
       pip.classList.toggle('stone-pip--held', (player.stonesMask & (1 << index)) !== 0);
@@ -377,9 +697,11 @@ async function bootstrap(): Promise<void> {
       if (runeId === '') {
         slot.textContent = '—';
         slot.className = 'rune-slot rune-slot--empty';
+        slot.dataset.runeId = '';
       } else {
         slot.textContent = RUNES[runeId as RuneId]?.name ?? runeId;
         slot.className = 'rune-slot';
+        slot.dataset.runeId = runeId;
       }
     });
   }
@@ -420,10 +742,14 @@ async function bootstrap(): Promise<void> {
     }
 
     const becameVisible = visible && !overlayVisible;
+    const visibilityChanged = visible !== overlayVisible;
     if (becameVisible) {
       clearGameplayInput(input);
     }
     overlayVisible = visible;
+    if (visibilityChanged) {
+      hideTooltip();
+    }
     overlayElement.classList.toggle('overlay--visible', visible);
     overlayElement.setAttribute('aria-hidden', visible ? 'false' : 'true');
     if (!visible) {
@@ -472,6 +798,7 @@ async function bootstrap(): Promise<void> {
   }
 
   function handleState(state: ClientState): void {
+    lastStateWallMs = performance.now();
     uiState.phase = state.phase;
     uiState.connectedPlayers = state.connectedPlayers;
     uiState.countdownSecondsLeft = state.countdownSecondsLeft;
@@ -516,6 +843,7 @@ async function bootstrap(): Promise<void> {
     updateHud(latestLocal);
     updateBanner();
     updateOverlay(latestLocal);
+    refreshUiTooltip();
   }
 
   room.onStateChange((rawState) => {
@@ -686,6 +1014,34 @@ async function bootstrap(): Promise<void> {
       extras: sampled.extras,
     });
     drawMinimap(players, sampled.extras);
+    updateSpellBoxes();
+
+    const groundTarget = latestLocal;
+    const groundEligible =
+      !overlayVisible &&
+      groundTarget !== null &&
+      groundTarget.spawned &&
+      groundTarget.alive &&
+      !isInteractiveHudTarget(
+        document.elementFromPoint(input.pointerX, input.pointerY),
+      );
+    if (groundEligible && groundTarget !== null) {
+      const pointerWorld = renderer.screenToWorld(input.pointerX, input.pointerY);
+      const drop = findHoveredGroundRune(
+        sampled.extras.drops,
+        pointerWorld,
+        { x: groundTarget.x, y: groundTarget.y },
+        WORLD.runeSwapRange,
+      );
+      const info = drop === null ? null : getRuneTooltip(drop.runeId);
+      if (info === null) {
+        hideTooltip('ground');
+      } else {
+        showGroundTooltip(info, { x: input.pointerX, y: input.pointerY });
+      }
+    } else {
+      hideTooltip('ground');
+    }
   }
 
   renderer.app.ticker.add((ticker) => {
@@ -701,7 +1057,7 @@ async function bootstrap(): Promise<void> {
 
 function bindInput(input: InputState, isBlocked: () => boolean): void {
   window.addEventListener('keydown', (event) => {
-    if (isBlocked() || event.repeat) {
+    if (isBlocked() || event.repeat || isTextInputTarget(event.target)) {
       return;
     }
     input.keys.add(event.code);
@@ -723,12 +1079,11 @@ function bindInput(input: InputState, isBlocked: () => boolean): void {
     clearGameplayInput(input);
   });
   window.addEventListener('pointermove', (event) => {
-    if (isBlocked()) return;
     input.pointerX = event.clientX;
     input.pointerY = event.clientY;
   });
   window.addEventListener('pointerdown', (event) => {
-    if (isBlocked()) return;
+    if (isBlocked() || isInteractiveHudTarget(event.target)) return;
     if (event.button === 0) {
       input.mouseDown = true;
       input.lmbPressed = true;

@@ -49,6 +49,7 @@ export interface RenderDrop {
   readonly x: number;
   readonly y: number;
   readonly radius: number;
+  readonly runeId: string;
 }
 
 export interface RenderPuddle {

@@ -221,8 +221,10 @@ export interface PlayerSim {
   overtimeDeaths: number;
   lmbSpellId: LmbSpellId;
   lmbReadyAt: number;
+  lmbCooldownSec: number;
   rmbSpellId: RmbSpellId;
   rmbReadyAt: number;
+  rmbCooldownSec: number;
   recallAnchor: RecallAnchor | null;
   counterUntil: number;
   counterInvulnerableUntil: number;
@@ -295,8 +297,10 @@ export function createPlayerSim(
     overtimeDeaths: 0,
     lmbSpellId: 'arcane-bolt',
     lmbReadyAt: 0,
+    lmbCooldownSec: 0,
     rmbSpellId: 'runic-wall',
     rmbReadyAt: 0,
+    rmbCooldownSec: 0,
     recallAnchor: null,
     counterUntil: 0,
     counterInvulnerableUntil: 0,

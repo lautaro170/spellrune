@@ -33,6 +33,10 @@ export interface ClientPlayerState {
   readonly overloaded: boolean;
   readonly lmbSpellId: string;
   readonly rmbSpellId: string;
+  readonly lmbReadyAt: number;
+  readonly rmbReadyAt: number;
+  readonly lmbCooldownSec: number;
+  readonly rmbCooldownSec: number;
   readonly rune0: string;
   readonly rune1: string;
   readonly rune2: string;
@@ -74,6 +78,7 @@ export interface ClientDropState {
   readonly x: number;
   readonly y: number;
   readonly radius: number;
+  readonly runeId: string;
 }
 
 export interface ClientPuddleState {
@@ -223,6 +228,7 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       x: drop.x,
       y: drop.y,
       radius: drop.radius,
+      runeId: drop.runeId ?? '',
     });
   });
   const puddles: RenderPuddle[] = [];

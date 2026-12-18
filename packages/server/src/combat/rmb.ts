@@ -87,6 +87,16 @@ function readyAt(world: World, player: PlayerSim): boolean {
   return world.now + EPSILON >= player.rmbReadyAt;
 }
 
+function startRmbCooldown(
+  world: World,
+  player: PlayerSim,
+  baseSeconds: number,
+): void {
+  const cooldownSec = scaledCooldown(player, baseSeconds);
+  player.rmbCooldownSec = cooldownSec;
+  player.rmbReadyAt = world.now + cooldownSec;
+}
+
 function wallPolygon(center: Vec2, rotation: number): Vec2[] {
   return makeObbVertices(
     center,
@@ -273,8 +283,7 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
         },
       };
       world.runicWalls.set(id, wall);
-      player.rmbReadyAt =
-        world.now + scaledCooldown(player, COMBAT.runicWallCooldownSec);
+      startRmbCooldown(world, player, COMBAT.runicWallCooldownSec);
       cancelProtection(world, player);
       return true;
     }
@@ -285,14 +294,12 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
           y: player.y,
           expiresAt: world.now + COMBAT.recallAnchorDurationSec,
         };
-        player.rmbReadyAt =
-          world.now + scaledCooldown(player, COMBAT.recallSigilCooldownSec);
+        startRmbCooldown(world, player, COMBAT.recallSigilCooldownSec);
       } else {
         player.x = plan.landing.x;
         player.y = plan.landing.y;
         player.recallAnchor = null;
-        player.rmbReadyAt =
-          world.now + scaledCooldown(player, COMBAT.recallSigilCooldownSec);
+        startRmbCooldown(world, player, COMBAT.recallSigilCooldownSec);
         player.pullSourceId = null;
         player.pullTimeLeft = 0;
         player.knockbackX = 0;
@@ -315,14 +322,12 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
         distanceTraveled: 0,
         alive: true,
       });
-      player.rmbReadyAt =
-        world.now + scaledCooldown(player, COMBAT.astralHookCooldownSec);
+      startRmbCooldown(world, player, COMBAT.astralHookCooldownSec);
       cancelProtection(world, player);
       return true;
     }
     case 'counter': {
-      player.rmbReadyAt =
-        world.now + scaledCooldown(player, COMBAT.counterCooldownSec);
+      startRmbCooldown(world, player, COMBAT.counterCooldownSec);
       player.counterUntil = world.now + COMBAT.counterWindowSec;
       cancelProtection(world, player);
       return true;

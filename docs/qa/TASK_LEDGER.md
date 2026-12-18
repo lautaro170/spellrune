@@ -20,6 +20,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | BUG-001 | triage | Medium (unverified) | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Needs a precise metric + reproducible baseline measurement before assigning a fix. |
 | FEAT-001 | done | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Committed `5f7ba42`. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
+| FEAT-002 | verified | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Ready to commit. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
 | BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
 | BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
 
@@ -133,6 +134,46 @@ One reusable pre-match/death overlay screen:
 | 2026-12-17 | verifier | Online smoke + SDK QA for FEAT-001 | PASS: `npm run smoke:m4` and `scripts/qa/feat-001-online.mjs` against live server (`MIN_PLAYERS=2`, countdown 0.5 s); `ok:true`, no AOI leak; server stopped | Verifier report |
 | 2026-12-17 | orchestrator | Release gate | PASS: 155 tests, lint, typecheck, build, live smoke + QA script re-run locally; clean diff scan (no control bytes/temp files) | This ticket |
 | 2026-12-17 | orchestrator | Commit FEAT-001 | Committed `5f7ba42` (`feat: add spawn/revive overlay with loadout selection (FEAT-001)`); residual manual browser UI check noted | Git commit |
+
+## FEAT-002 — HUD layout with rune stack, spell boxes, cooldowns, and hover tooltips
+
+- **Status:** verified
+- **Severity:** Medium
+- **Primary subsystem:** Client HUD (`packages/client/index.html`, `src/main.ts`, `src/style.css`, `src/render/scene.ts`, `src/net/state.ts`) + shared catalogs (`packages/shared/src/spells.ts`)
+- **Secondary subsystem:** Server projection (`PlayerSim`/`PlayerSchema`/`ArenaRoom`) for spell cooldown timing
+- **Reported:** 2026-12-17 by user
+
+**Requested behavior**
+
+1. HP + Stamina bars move to the left-bottom corner.
+2. Above HP/Stamina: 4 rune slots stacked vertically ("one above the other") as square boxes, each with its 1–4 swap number in a corner; placeholder display ready for future rune glyphs; hovering a rune shows its name and description.
+3. Ground rune hover: hovering a ground rune drop while the local player is in swap range (`WORLD.runeSwapRange` = 96 units, RULES §5) shows the same rune name/description tooltip.
+4. LMB and RMB spells: two square boxes similar to rune boxes in the right-bottom corner; while a spell is on cooldown the box shows a charging/cooldown effect that clearly indicates it is not ready (dims/recharges proportionally and shows remaining time; disappears when ready). Cooldown state must come from authoritative server state (`lmbReadyAt`/`rmbReadyAt` + duration) so Mercury/other modifiers are reflected; no client-trusted rule changes.
+5. The same tooltip style appears on the spell-select overlay (hover/focus a spell option shows spell name + description). Add spell descriptions to shared data catalogs since runes already have `description`; keep FEAT-001 overlay layout/behavior intact.
+6. Preserve existing HUD info (status, minimap, banner, stones pips, overload/spectator/waiting states) and input isolation (clicking/hovering HUD boxes must not cast/move/dash/swap); tooltips must not intercept pointer events.
+
+**Acceptance criteria**
+
+- [x] Left-bottom HUD cluster: vertical 4 rune square boxes with 1–4 corner badges above the HP/Stamina bars; stones/status remain visible. Implemented; reviewer inspected HTML/CSS; manual browser layout check remains residual risk.
+- [x] Right-bottom HUD cluster: LMB/RMB square boxes with labels/placeholders, tooltip content, and smooth cooldown charging/remaining-time visual driven by synced readyAt/duration. Verified online via `scripts/qa/feat-002-online.mjs` + helper tests.
+- [x] Tooltips on HUD runes, overlay runes, overlay spell options, and ground runes within 96 units of the local player (same component/style); hidden when ineligible/overlay visible/dead. Pure helper tests + reviewer inspection; manual browser check residual risk.
+- [x] Shared spell catalogs include descriptions; no gameplay/balance rule changes. Respawn now preserves running spell cooldowns per RULES §3.1/§2.5 (fixed during review).
+- [x] Headless tests for new pure helpers/data (`hud.test.ts`, `hud-client.test.ts` 28, `cooldownProjection.test.ts`, `feat002-cooldown-projection.test.ts` 7); `npm test` 25 files/212 tests, lint, typecheck, build, online `smoke:m4` + `feat-001-online.mjs` + `feat-002-online.mjs` PASS; reviewer APPROVE after 5 fixes + tooltip edge fix.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-17 | orchestrator | Triage / brief | ready; assumptions recorded (LMB/RMB side-by-side bottom-right; cooldown applies to spell boxes; rune tooltip in-range requires alive local player) | This ticket |
+| 2026-12-17 | implementer | HUD layout, tooltips, cooldown projection | BLOCKED at step limit after spell descriptions only; remaining work split into Part A (data/helpers) + Part B (client HUD wiring) | Implementer handoff |
+| 2026-12-17 | implementer | Part A: cooldown projection, client data path, pure helpers/tests | DONE; 176 tests, lint, typecheck, build pass | `ui/hud.ts`, `hud.test.ts`, `cooldownProjection.test.ts` |
+| 2026-12-17 | implementer | Part B: HUD markup/CSS/main.ts wiring + tooltips + cooldown visuals + input guards | DONE after selector/pointer-events fix; 176 tests, lint, typecheck, build pass | `index.html`, `style.css`, `main.ts` |
+| 2026-12-17 | verifier | Independent client helper + server projection tests | PASS: `tests/feat002-hud-client.test.ts` (28) + `tests/feat002-cooldown-projection.test.ts` (7); 211 tests initially | Verifier reports |
+| 2026-12-17 | reviewer | Read-only review FEAT-002 | CHANGES_REQUIRED: respawn cooldown reset vs RULES §3.1; HUD pointer-events dead zone; HUD focus locks keyboard; authoritative ground-rune range; stationary tooltip refresh | Reviewer report |
+| 2026-12-17 | implementer | Review fixes | DONE: respawn preserves running spell cooldowns/durations + tests updated; pointer-events narrowed; keydown guard narrowed + preventPointerFocus; authoritative range; tooltip refresh + low edge fix; 212 tests/lint/typecheck/build pass | Implementer reports |
+| 2026-12-17 | reviewer | Re-review fixes | APPROVE (5 findings resolved; one Low tooltip edge noted then fixed) | Reviewer report |
+| 2026-12-17 | verifier | Final gate + online QA | PASS: 212 tests, lint, typecheck, build; `smoke:m4` + `scripts/qa/feat-002-online.mjs` (`ok:true`, cooldown schema, AOI clean, port freed); also `feat-001-online.mjs` PASS | Verifier reports |
+| 2026-12-17 | orchestrator | Release gate | PASS: local 212 tests, lint, typecheck, build, live smoke + feat-001/feat-002 QA, clean diff/control-byte scan | This ticket |
 
 ## BUG-002 — `resetToLobby` retains seats/seatOrder across rematch
 

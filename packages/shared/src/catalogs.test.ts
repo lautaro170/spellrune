@@ -39,6 +39,19 @@ describe('static catalogs', () => {
     expect(LMB_SPELLS['star-dust'].formation).toBe('ring');
     expect(LMB_SPELLS['star-dust'].baseCount).toBe(6);
   });
+
+  it('gives every LMB and RMB spell a non-empty name and description', () => {
+    for (const spell of [
+      ...Object.values(LMB_SPELLS),
+      ...Object.values(RMB_SPELLS),
+    ]) {
+      expect(spell.name.trim().length, `${spell.id} name`).toBeGreaterThan(0);
+      expect(
+        spell.description.trim().length,
+        `${spell.id} description`,
+      ).toBeGreaterThan(0);
+    }
+  });
 });
 
 describe('input frame validation', () => {

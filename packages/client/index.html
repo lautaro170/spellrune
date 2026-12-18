@@ -20,23 +20,47 @@
     </header>
     <canvas id="minimap" class="minimap" width="180" height="180" aria-label="Minimap"></canvas>
     <div id="banner" class="banner" aria-live="polite"></div>
-    <section class="hud hud--vitals" aria-label="Player vitals">
-      <div class="vital">
-        <span class="vital__label">HP</span>
-        <div class="bar"><div id="hp-fill" class="bar__fill bar__fill--hp"></div></div>
-        <span id="hp-text" class="vital__value">—</span>
-      </div>
-      <div class="vital">
-        <span class="vital__label">Stamina</span>
-        <div class="bar"><div id="stamina-fill" class="bar__fill bar__fill--stamina"></div></div>
-        <span id="stamina-text" class="vital__value">—</span>
-      </div>
-      <div class="loadout">
-        <div id="runes" class="runes"></div>
+    <section class="hud hud--left" aria-label="Runes, vitals and stones">
+      <div id="runes" class="rune-stack" aria-label="Equipped runes"></div>
+      <div class="vitals-card">
+        <div class="vital">
+          <span class="vital__label">HP</span>
+          <div class="bar"><div id="hp-fill" class="bar__fill bar__fill--hp"></div></div>
+          <span id="hp-text" class="vital__value">—</span>
+        </div>
+        <div class="vital">
+          <span class="vital__label">Stamina</span>
+          <div class="bar"><div id="stamina-fill" class="bar__fill bar__fill--stamina"></div></div>
+          <span id="stamina-text" class="vital__value">—</span>
+        </div>
         <div id="stones" class="stones"></div>
+        <p id="spell-label" class="spell-label">Waiting for spawn</p>
       </div>
-      <p id="spell-label" class="spell-label">Waiting for spawn</p>
     </section>
+    <section class="hud hud--right" aria-label="Equipped spells">
+      <div id="lmb-box" class="spell-box spell-box--empty" tabindex="0" aria-label="LMB spell">
+        <span class="spell-box__badge">LMB</span>
+        <span id="lmb-glyph" class="spell-box__glyph" aria-hidden="true">—</span>
+        <span id="lmb-name" class="spell-box__name">—</span>
+        <div class="spell-box__charge" aria-hidden="true">
+          <div id="lmb-charge-fill" class="spell-box__charge-fill"></div>
+        </div>
+        <span id="lmb-timer" class="spell-box__timer" hidden></span>
+      </div>
+      <div id="rmb-box" class="spell-box spell-box--empty" tabindex="0" aria-label="RMB spell">
+        <span class="spell-box__badge">RMB</span>
+        <span id="rmb-glyph" class="spell-box__glyph" aria-hidden="true">—</span>
+        <span id="rmb-name" class="spell-box__name">—</span>
+        <div class="spell-box__charge" aria-hidden="true">
+          <div id="rmb-charge-fill" class="spell-box__charge-fill"></div>
+        </div>
+        <span id="rmb-timer" class="spell-box__timer" hidden></span>
+      </div>
+    </section>
+    <div id="tooltip" class="tooltip" role="tooltip" hidden>
+      <span id="tooltip-title" class="tooltip__title"></span>
+      <span id="tooltip-description" class="tooltip__description"></span>
+    </div>
     <footer class="hud hud--bottom">
       <p>WASD move · Mouse aim · LMB / RMB cast · Space dash · 1–4 swap rune</p>
     </footer>

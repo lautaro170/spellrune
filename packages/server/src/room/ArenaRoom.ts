@@ -714,6 +714,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       schema.overloaded = player.overloaded;
       schema.lmbSpellId = player.lmbSpellId;
       schema.rmbSpellId = player.rmbSpellId;
+      schema.lmbReadyAt = player.lmbReadyAt;
+      schema.rmbReadyAt = player.rmbReadyAt;
+      schema.lmbCooldownSec = player.lmbCooldownSec;
+      schema.rmbCooldownSec = player.rmbCooldownSec;
       schema.rune0 = player.runes[0] ?? '';
       schema.rune1 = player.runes[1] ?? '';
       schema.rune2 = player.runes[2] ?? '';

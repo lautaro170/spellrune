@@ -3,6 +3,7 @@ import type { LmbSpellId, RmbSpellId, Vec2 } from './types.js';
 export interface LmbSpellConfig {
   readonly id: LmbSpellId;
   readonly name: string;
+  readonly description: string;
   readonly formation: 'fan' | 'ring';
   readonly baseCount: number;
   readonly spreadRadians: number;
@@ -22,6 +23,7 @@ export const LMB_SPELLS = {
   'arcane-bolt': {
     id: 'arcane-bolt',
     name: 'Arcane Bolt',
+    description: 'Fast single projectile fired in a straight line.',
     formation: 'fan',
     baseCount: 1,
     spreadRadians: 0,
@@ -39,6 +41,8 @@ export const LMB_SPELLS = {
   'cinder-bomb': {
     id: 'cinder-bomb',
     name: 'Cinder Bomb',
+    description:
+      'Heavy projectile that detonates in an area on enemy hit, wall expiry, or at max range.',
     formation: 'fan',
     baseCount: 1,
     spreadRadians: 0,
@@ -56,6 +60,7 @@ export const LMB_SPELLS = {
   'flame-wave': {
     id: 'flame-wave',
     name: 'Flame Wave',
+    description: 'Fast-cycling, wide projectile with short range.',
     formation: 'fan',
     baseCount: 1,
     spreadRadians: 0,
@@ -73,6 +78,7 @@ export const LMB_SPELLS = {
   'star-dust': {
     id: 'star-dust',
     name: 'Star Dust',
+    description: '360° burst of six short-range shards.',
     formation: 'ring',
     baseCount: 6,
     spreadRadians: Math.PI * 2,
@@ -92,6 +98,7 @@ export const LMB_SPELLS = {
 export interface RmbSpellConfig {
   readonly id: RmbSpellId;
   readonly name: string;
+  readonly description: string;
   readonly cooldownSec: number;
 }
 
@@ -99,21 +106,29 @@ export const RMB_SPELLS = {
   'runic-wall': {
     id: 'runic-wall',
     name: 'Runic Wall',
+    description:
+      'Deploys a temporary solid wall that blocks movement and projectiles and acts as a ricochet surface.',
     cooldownSec: 12,
   },
   'recall-sigil': {
     id: 'recall-sigil',
     name: 'Recall Sigil',
+    description:
+      'Places a ground anchor on first cast; reactivating teleports you back to the anchor.',
     cooldownSec: 10,
   },
   'astral-hook': {
     id: 'astral-hook',
     name: 'Astral Hook',
+    description:
+      'Launches a hook that pulls an enemy toward you or grapples you to a wall.',
     cooldownSec: 9,
   },
   counter: {
     id: 'counter',
     name: 'Counter',
+    description:
+      'Opens a 0.75-second absorb window; absorbing a direct hit or explosion grants brief invulnerability and fires a counter blast.',
     cooldownSec: 8,
   },
 } as const satisfies Record<RmbSpellId, RmbSpellConfig>;
