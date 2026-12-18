@@ -45,23 +45,24 @@ Units: seconds (s), world units (u), radians (rad), fractions of the relevant ma
 | :--- | ---: | :--- | :--- |
 | `WORLD.tileSize` | 64 | [CODE] | Reference tile. |
 | `WORLD.designViewportWidth` × `Height` | 1600 × 900 | [CODE] | Fixed design viewport; half-diagonal 917.88 u. |
-| `WORLD.designMapScreens` | 5 | [CODE] | 5×5-screen **area guide only**, not a boundary. |
-| Viewport area / triangle target area | 1,440,000 / 36,000,000 u² | [PLAN] | Triangle area = 25 base viewports. |
+| `WORLD.designMapScreens` | 5 | [CODE] | 5×5-screen **area guide only**, not a boundary; scaled by `ARENA_LINEAR_SCALE`. |
+| `ARENA_LINEAR_SCALE` | 0.75 | [CODE] | Linear scale on the baseline triangle and structure dimensions (sides ×0.75, area ×0.5625). |
+| Viewport area / triangle target area | 1,440,000 / 20,250,000 u² | [PLAN] | Triangle target area = 25 base viewports × 0.75² = 14.0625 viewports (56.25% of the baseline 36,000,000 u²). |
 | `WORLD.sanctumRadiusFactor` | 0.65 | [CODE] | Sanctums at 0.65 R toward the vertex axes (-90°, 30°, 150°). |
 | `WORLD.spatialHashCellSize` | 160 | [CODE] | Uniform broadphase grid. |
-| **Triangle circumradius `R`** | **5248.00 u** | [CODE, derived] | Raw `√(4A / (3√3)) = 5264.30` rounded to 82 tiles (64 u) so authored geometry has clean dimensions. |
-| Triangle side length | 9089.80 u | [CODE, derived] | `√3 · R` (142.03 tiles). |
-| Triangle altitude | 7872.00 u | [CODE, derived] | `1.5 R`. |
-| Triangle inradius | 2624.00 u | [CODE, derived] | `R / 2` (centre to side midpoint). |
-| Sanctum radial distance | 3411.20 u | [CODE, derived] | `0.65 R`. |
-| Triangle bounding box | 9089.80 × 7872.00 u | [CODE, derived] | Does not need to equal the 5×5 guide. |
-| Skeleton colliders | 6 pillars + 9 sanctum wall segments | [CODE] | Central pillars on a radius-420 ring (8-gon radius 36); each Sanctum has 3 wall OBBs at radius 190, half-width 96, half-thickness 14, leaving 3 entrances. |
+| **Triangle circumradius `R`** | **3936.00 u** | [CODE, derived] | Baseline raw `√(4A / (3√3)) = 5264.30` rounded to 82 tiles (5248 u), then scaled ×0.75 → 3936.00 u (61.5 tiles). |
+| Triangle side length | 6817.35 u | [CODE, derived] | `√3 · R` (106.52 tiles); 75% of the previous 9089.80 u. |
+| Triangle altitude | 5904.00 u | [CODE, derived] | `1.5 R`. |
+| Triangle inradius | 1968.00 u | [CODE, derived] | `R / 2` (centre to side midpoint). |
+| Sanctum radial distance | 2558.40 u | [CODE, derived] | `0.65 R`. |
+| Triangle bounding box | 6817.35 × 5904.00 u | [CODE, derived] | Does not need to equal the 5×5 guide. |
+| Skeleton colliders | 6 pillars + 9 sanctum wall segments | [CODE] | Central pillars on a radius-315 ring (8-gon radius 27); each Sanctum (anchor radius 195) has 3 wall OBBs at radius 142.5, half-width 72, half-thickness 10.5, leaving 3 entrances; all linear dimensions scaled ×0.75 with the map. |
 | `AOI_BUFFER` | 160 u | [GUESS] | One spatial-hash cell. |
 | Base AOI radius | 1077.88 u | [PLAN + GUESS] | 917.88 (viewport half-diagonal) + 160. |
 | Hawk Eye camera × AOI multiplier | 1.25 | [GUESS] | Camera rect 2000 × 1125; AOI radius 1347.35 u. |
 | `THIN_WALL_MAX_THICKNESS` | 32 u | [GUESS] | Phase Stride pass-through threshold; Runic Wall thickness 24 u is always thin. |
 | Perimeter spawn anchors | 9 | [CODE] | 3 corner anchors at 0.78R plus 6 edge anchors at 22%/78% of each side, scaled 0.88 toward the centroid; 3-fold symmetric, validated open floor. |
-| Wisp camp anchors | 3 | [CODE] | One per vertex axis at 0.86R, with 3 mob spawns 42 u from camp centre. |
+| Wisp camp anchors | 3 | [CODE] | One per side-midpoint axis (opposite each vertex, 120° apart) at 0.86 × inradius (1692.48 u, inward from the side midpoint), with 3 mob spawns 31.5 u from camp centre. |
 | `SPAWN_REUSE_WINDOW_SEC` | 20 | [GUESS] | Reuse penalty window. |
 | `SPAWN_REUSE_PENALTY` | 300 u | [GUESS] | Subtracted from nearest-enemy distance in `spawnScore`. |
 
@@ -338,11 +339,11 @@ Derived from the baseline above; recompute if an input value changes. These are 
 
 | Target | Baseline value |
 | :--- | :--- |
-| Player cross-time: centre → side midpoint (inradius) | 2624.00 / 280 = 9.37 s |
-| Player cross-time: centre → Sanctum | 3411.20 / 280 = 12.18 s |
-| Player cross-time: centre → vertex (`R`) | 5248.00 / 280 = 18.74 s |
-| Player cross-time: full side length | 9089.80 / 280 = 32.46 s |
-| Side length in reference tiles | 9089.80 / 64 = 142.03 tiles |
+| Player cross-time: centre → side midpoint (inradius) | 1968.00 / 280 = 7.03 s |
+| Player cross-time: centre → Sanctum | 2558.40 / 280 = 9.14 s |
+| Player cross-time: centre → vertex (`R`) | 3936.00 / 280 = 14.06 s |
+| Player cross-time: full side length | 6817.35 / 280 = 24.35 s |
+| Side length in reference tiles | 6817.35 / 64 = 106.52 tiles |
 | Arcane Bolt full-range flight | 700 / 720 = 0.97 s |
 | Cinder Bomb full-range flight | 560 / 480 = 1.17 s |
 | Flame Wave full-range flight | 320 / 800 = 0.40 s |
@@ -356,6 +357,6 @@ Derived from the baseline above; recompute if an input value changes. These are 
 | Overtime respawn sequence | 8, 13, 18, …, 58, 60 s (per prior own Overtime deaths) |
 | Archon cadence | first 2:30 (warn 2:15); thereafter death + 3:00 (warn death + 2:45) |
 | Warden cadence | death + 2:30; camp respawn = 45 s after last wisp dies |
-| Base camera world area | 1600 × 900 = 1,440,000 u² (4.0% of triangle area); Hawk Eye 2000 × 1125 = 2,250,000 u² |
-| Base AOI coverage | radius 1077.88 u (diameter 2155.75 u ≈ 41% of `R`) |
+| Base camera world area | 1600 × 900 = 1,440,000 u² (7.1% of triangle target area); Hawk Eye 2000 × 1125 = 2,250,000 u² (11.1%) |
+| Base AOI coverage | radius 1077.88 u (diameter 2155.75 u ≈ 55% of `R`) |
 | Network cadence | sim 30 Hz, patches 20 Hz, input 30 Hz, interpolation 100 ms |

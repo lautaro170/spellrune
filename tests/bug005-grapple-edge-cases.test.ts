@@ -74,7 +74,10 @@ function startWallGrapple(world: World): void {
 describe('BUG-005: Astral Hook grapple edge cases', () => {
   it('boundary grapple pulls the caster to the configured clearance inside the arena', () => {
     const world = new World({ seed: 1, mapData: OPEN_MAP });
-    const caster = world.addPlayer('caster', { x: 0, y: 2400 });
+    const caster = world.addPlayer('caster', {
+      x: 0,
+      y: ARENA_INRADIUS * 0.9,
+    });
     world.setRmbSpell(caster.id, 'astral-hook');
 
     world.enqueueInput(
@@ -85,7 +88,7 @@ describe('BUG-005: Astral Hook grapple edge cases', () => {
 
     const expectedY =
       ARENA_INRADIUS - COMBAT.astralHookGrappleClearance;
-    expect(expectedY).toBeCloseTo(2596, 6);
+    expect(expectedY).toBeCloseTo(1940, 6);
     expect(world.hooks.size).toBe(0);
     expect(caster.x).toBeCloseTo(0, 3);
     expect(caster.y).toBeCloseTo(expectedY, 3);

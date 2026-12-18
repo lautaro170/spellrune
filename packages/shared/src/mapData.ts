@@ -18,25 +18,44 @@ import { STONE_IDS, type StoneId, type Vec2 } from './types.js';
 
 const TAU = Math.PI * 2;
 const THIRD_TURN = TAU / 3;
-const SANCTUM_WALL_RADIUS = 190;
-const SANCTUM_WALL_HALF_WIDTH = 96;
-const SANCTUM_WALL_HALF_THICKNESS = 14;
-const CENTRAL_PILLAR_RING_RADIUS = 420;
-const PILLAR_RADIUS = 36;
-const WISP_CAMP_RADIUS_FACTOR = 0.86;
-const WISP_SPAWN_SPREAD = 42;
+
+/**
+ * Linear scale applied to the baseline 5×5-screen triangle (each side is 25%
+ * shorter, area is 56.25% of the baseline). Structure dimensions below inherit
+ * the same linear scale so the layout stays proportional.
+ */
+export const ARENA_LINEAR_SCALE = 0.75;
+
+const SANCTUM_RADIUS = 260 * ARENA_LINEAR_SCALE;
+const SANCTUM_WALL_RADIUS = 190 * ARENA_LINEAR_SCALE;
+const SANCTUM_WALL_HALF_WIDTH = 96 * ARENA_LINEAR_SCALE;
+const SANCTUM_WALL_HALF_THICKNESS = 14 * ARENA_LINEAR_SCALE;
+const CENTRAL_PILLAR_RING_RADIUS = 420 * ARENA_LINEAR_SCALE;
+const PILLAR_RADIUS = 36 * ARENA_LINEAR_SCALE;
+const WISP_CAMP_INRADIUS_FACTOR = 0.86;
+const WISP_SPAWN_SPREAD = 42 * ARENA_LINEAR_SCALE;
 
 export const MAP_VIEWPORT_AREA =
   WORLD.designViewportWidth * WORLD.designViewportHeight;
-export const MAP_TARGET_AREA = MAP_VIEWPORT_AREA * WORLD.designMapScreens ** 2;
+/** 5×5-screen area guide for the baseline (unscaled) triangle. */
+export const BASE_MAP_TARGET_AREA =
+  MAP_VIEWPORT_AREA * WORLD.designMapScreens ** 2;
+export const MAP_TARGET_AREA =
+  BASE_MAP_TARGET_AREA * ARENA_LINEAR_SCALE ** 2;
 
 /**
- * Equilateral triangle arena sizing. The raw circumradius for the target area
- * is rounded to the nearest tile so the authored map has clean dimensions.
+ * Equilateral triangle arena sizing. The baseline circumradius is rounded to
+ * the nearest tile (82 tiles = 5248 u) so authored geometry has clean
+ * dimensions, then scaled linearly by ARENA_LINEAR_SCALE (3936 u, side
+ * ≈6817.35 u).
  */
-export const ARENA_CIRCUMRADIUS = Math.round(
-  Math.sqrt((4 * MAP_TARGET_AREA) / (3 * Math.sqrt(3))) / WORLD.tileSize,
-) * WORLD.tileSize;
+export const ARENA_CIRCUMRADIUS =
+  Math.round(
+    Math.sqrt((4 * BASE_MAP_TARGET_AREA) / (3 * Math.sqrt(3))) /
+      WORLD.tileSize,
+  ) *
+  WORLD.tileSize *
+  ARENA_LINEAR_SCALE;
 export const ARENA_INRADIUS = ARENA_CIRCUMRADIUS / 2;
 
 export type ColliderKind = 'pillar' | 'sanctum-wall' | 'runic-wall';
@@ -109,7 +128,7 @@ function createSanctums(): SanctumAnchor[] {
       id,
       center,
       altar: center,
-      radius: 260,
+      radius: SANCTUM_RADIUS,
       entrances: 3,
     };
   });
@@ -163,10 +182,12 @@ function createPillarColliders(): ConvexCollider[] {
 function createCamps(): WispCampAnchor[] {
   const camps: WispCampAnchor[] = [];
   for (let campIndex = 0; campIndex < 3; campIndex += 1) {
-    const baseAngle = arenaVertexAngle(campIndex);
+    // Camps sit inward from the centre of each triangle side, on the axis
+    // opposite the matching vertex.
+    const baseAngle = arenaVertexAngle(campIndex) + Math.PI;
     const center = fromAngle(
       baseAngle,
-      ARENA_CIRCUMRADIUS * WISP_CAMP_RADIUS_FACTOR,
+      ARENA_INRADIUS * WISP_CAMP_INRADIUS_FACTOR,
     );
     const mobSpawns = [0, 1, 2].map((mobIndex) =>
       add(
