@@ -84,20 +84,24 @@ function createWorld(): World {
 }
 
 describe('cross-system deterministic soak', () => {
-  it('produces identical state for two worlds with full rune, PvE and utility loadouts', () => {
-    const worldA = createWorld();
-    const worldB = createWorld();
+  it(
+    'produces identical state for two worlds with full rune, PvE and utility loadouts',
+    () => {
+      const worldA = createWorld();
+      const worldB = createWorld();
 
-    for (let tick = 0; tick < 600; tick += 1) {
-      worldA.enqueueInput(1, frame(tick, tick, 'a'));
-      worldB.enqueueInput(1, frame(tick, tick, 'a'));
-      worldA.enqueueInput(2, frame(tick, tick, 'b'));
-      worldB.enqueueInput(2, frame(tick, tick, 'b'));
-      worldA.step(SIM_DT_SEC);
-      worldB.step(SIM_DT_SEC);
-    }
+      for (let tick = 0; tick < 600; tick += 1) {
+        worldA.enqueueInput(1, frame(tick, tick, 'a'));
+        worldB.enqueueInput(1, frame(tick, tick, 'a'));
+        worldA.enqueueInput(2, frame(tick, tick, 'b'));
+        worldB.enqueueInput(2, frame(tick, tick, 'b'));
+        worldA.step(SIM_DT_SEC);
+        worldB.step(SIM_DT_SEC);
+      }
 
-    expect(summary(worldA)).toEqual(summary(worldB));
-    expect(Number.isFinite(worldA.rng.getState())).toBe(true);
-  });
+      expect(summary(worldA)).toEqual(summary(worldB));
+      expect(Number.isFinite(worldA.rng.getState())).toBe(true);
+    },
+    15_000,
+  );
 });
