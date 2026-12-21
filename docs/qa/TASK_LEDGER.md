@@ -29,7 +29,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | BUG-006 | done | Medium | Simulation core + client prediction + schema projection | Dash feels clunky / instant teleport instead of a fluid dash | orchestrator | Committed `d5d3a0a`. 4-tick swept dash (61.111×3 + 36.667), locked normalized direction/speed, client predictor mid-dash reconcile; reviewer findings fixed (bounded Phase Stride exit, fractional input, locked dashSpeed); full gate 34 files/267 tests + lint/typecheck/build + smoke/QA PASS. |
 | FEAT-004 | done | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Committed `68db1fd`. Owner ruling recorded (side ×0.75, area ×0.5625; proportional sanctums/pillars; wisp camps on side-midpoint axes at 0.86 inradius); `tests/feat004-map-scale.test.ts` 6 tests + map/bug005 tests 18 passed; full gate 267 tests + smoke/QA PASS; reviewer provisional APPROVE with low cosmetic notes accepted. |
 | BUG-007 | done | Low | Test infrastructure | Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load | orchestrator | Committed `8b94c90`. Explicit 15 s per-test timeout; assertions/workload unchanged; verifier PASS (2 full runs all tests PASS, solo PASS). |
-| FEAT-005 | verified | Medium | Deployment scripts / client net URL / docs | Add npm command to deploy the game playable on the local network via the host's local IP | orchestrator | Slim implementation verified: reviewer APPROVE, verifier PASS (live `npm run deploy`: LAN HTTP `/`, `/test`, assets, WS two clients playing 592 ms; EADDRINUSE exits 1; cleanup clean), release gate 35 files/275 tests + lint/typecheck/build + smoke:m4 PASS; ready to commit. |
+| FEAT-005 | done | Medium | Deployment scripts / client net URL / docs | Add npm command to deploy the game playable on the local network via the host's local IP | orchestrator | Committed `eae4bbc` (slim: 7 files, +192/−6). Reviewer APPROVE, verifier PASS (live `npm run deploy`: LAN HTTP `/`, `/test`, assets, WS two clients playing 592 ms; EADDRINUSE exits 1; cleanup clean), release gate 35 files/275 tests + lint/typecheck/build + smoke:m4 PASS. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -40,7 +40,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 
 ## FEAT-005 — npm command to deploy the game playable on the local network via the host's local IP
 
-- **Status:** verified (ready to commit)
+- **Status:** done (`eae4bbc`)
 - **Severity:** Medium
 - **Primary subsystem:** `package.json`, `packages/client/src/net/serverUrl.ts`, `packages/client/src/main.ts`
 - **Secondary subsystem:** `packages/server/src/index.ts` (listen error exit), `README.md`
@@ -72,7 +72,7 @@ Custom static HTTP server/banner/security hardening, LAN IP detection script, la
 | 2026-12-21 | verifier | Independent slim FEAT-005 verification | PASS: 35 files/275 tests, lint/typecheck/build PASS; live `npm run deploy` on LAN 192.168.100.2: Network URL `http://192.168.100.2:4173`, `/` + asset + `/test` 200, `0.0.0.0:4173/2567`, two SDK clients playing over `ws://192.168.100.2:2567` in 592 ms, `smoke:m4` PASS, tree-kill freed ports/0 orphans; EADDRINUSE exits 1 in 1.1 s; README accurate. Cleanup: orchestrator killed leftover blocker PID/temp files | Verifier report |
 | 2026-12-21 | reviewer | Read-only slim FEAT-005 review | APPROVE: no substantive findings; optional Low note on whitespace-only `VITE_SERVER_URL` (non-blocking); residual: interactive Ctrl+C/2nd device, env pass-through `ARENA_MIN_PLAYERS` not discriminated from default | Reviewer report |
 | 2026-12-21 | orchestrator | Release gate | PASS: 35 files/275 tests, lint, typecheck, build, `smoke:m4` (server stopped, port free), live `npm run deploy` evidence above; clean expected-files diff; no custom server/QA harness | This ticket |
-| 2026-12-21 | orchestrator | Commit FEAT-005 | pending | — |
+| 2026-12-21 | orchestrator | Commit FEAT-005 | Committed `eae4bbc` (`feat(deploy): add npm run deploy for local network play (FEAT-005)`); slim 7 files +192/−6 | Git commit |
 
 ### BUG-001 — Projectile display feels slightly laggy in multiplayer playtest
 
