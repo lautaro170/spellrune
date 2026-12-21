@@ -34,6 +34,7 @@ import {
   LocalPredictor,
   type ServerLocalSnapshot,
 } from './net/prediction.js';
+import { resolveServerUrl } from './net/serverUrl.js';
 import {
   InterpolationBuffer,
   extractSnapshot,
@@ -68,8 +69,8 @@ import {
 } from './ui/testRoom.js';
 import './style.css';
 
-const SERVER_URL =
-  import.meta.env.VITE_SERVER_URL ?? 'ws://localhost:2567';
+const explicitServerUrl: string | undefined = import.meta.env.VITE_SERVER_URL;
+const SERVER_URL = resolveServerUrl(window.location, explicitServerUrl);
 const USERNAME_STORAGE_KEY = 'spellrune.username';
 const PLACEHOLDER_GLYPH = '✦';
 const INTERACTIVE_HUD_SELECTOR =

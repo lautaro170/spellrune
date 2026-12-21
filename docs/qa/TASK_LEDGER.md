@@ -28,6 +28,51 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-003 | done | Medium | Client routing/UI + protocol + test room | `/test` test room with free rune/spell editing and a dummy enemy | orchestrator | Committed `d5d3a0a`. Headless 20 tests + lint/typecheck/build + full suite 267 tests + online `scripts/qa/feat-003-online.mjs` `ok:true` + `smoke:m4` PASS; reviewer APPROVE after fixes. |
 | BUG-006 | done | Medium | Simulation core + client prediction + schema projection | Dash feels clunky / instant teleport instead of a fluid dash | orchestrator | Committed `d5d3a0a`. 4-tick swept dash (61.111×3 + 36.667), locked normalized direction/speed, client predictor mid-dash reconcile; reviewer findings fixed (bounded Phase Stride exit, fractional input, locked dashSpeed); full gate 34 files/267 tests + lint/typecheck/build + smoke/QA PASS. |
 | FEAT-004 | done | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Committed `68db1fd`. Owner ruling recorded (side ×0.75, area ×0.5625; proportional sanctums/pillars; wisp camps on side-midpoint axes at 0.86 inradius); `tests/feat004-map-scale.test.ts` 6 tests + map/bug005 tests 18 passed; full gate 267 tests + smoke/QA PASS; reviewer provisional APPROVE with low cosmetic notes accepted. |
+| BUG-007 | done | Low | Test infrastructure | Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load | orchestrator | Committed `8b94c90`. Explicit 15 s per-test timeout; assertions/workload unchanged; verifier PASS (2 full runs all tests PASS, solo PASS). |
+| FEAT-005 | verified | Medium | Deployment scripts / client net URL / docs | Add npm command to deploy the game playable on the local network via the host's local IP | orchestrator | Slim implementation verified: reviewer APPROVE, verifier PASS (live `npm run deploy`: LAN HTTP `/`, `/test`, assets, WS two clients playing 592 ms; EADDRINUSE exits 1; cleanup clean), release gate 35 files/275 tests + lint/typecheck/build + smoke:m4 PASS; ready to commit. |
+
+## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
+
+- **Status:** done (`8b94c90`)
+- **Severity:** Low
+- **Primary subsystem:** `tests/soak.test.ts`
+- **Evidence:** `npm test` failed `tests/soak.test.ts` at ~5.3 s under full parallel load (solo ~2–3 s). Fix adds explicit `15_000` ms per-test timeout; assertions/workload unchanged. Verifier PASS: 2 consecutive full runs all tests PASS, solo soak PASS, lint/typecheck/build PASS.
+
+## FEAT-005 — npm command to deploy the game playable on the local network via the host's local IP
+
+- **Status:** verified (ready to commit)
+- **Severity:** Medium
+- **Primary subsystem:** `package.json`, `packages/client/src/net/serverUrl.ts`, `packages/client/src/main.ts`
+- **Secondary subsystem:** `packages/server/src/index.ts` (listen error exit), `README.md`
+- **Reported:** 2026-12-20 by user; slimmed 2026-12-21 after user asked to drop the oversized FEAT-005 commit and use the simplest path (option 1).
+
+**Requested behavior**
+
+Add one npm command (`npm run deploy`) that builds and hosts the game for local-network play using the host's local IP. Keep the implementation small: use Vite preview for static hosting instead of a custom HTTP server; keep only the essential client server-URL fix, a minimal server listen-error exit fix, and focused tests/docs.
+
+**Acceptance criteria**
+
+- [x] Client resolves default server URL as `ws(s)://<location.hostname>:2567` (`wss` on HTTPS) when `VITE_SERVER_URL` is unset, preserving explicit override and localhost behavior; focused pure helper tests.
+- [x] Root `npm run deploy` builds all packages then runs the built Colyseus server and `vite preview --host 0.0.0.0` (default port 4173) via `concurrently -k`, so LAN devices can open the printed Network URL (`http://<lan-ip>:4173`) and `/test` serves the SPA; Ctrl+C stops both.
+- [x] Server listen failure (e.g. `EADDRINUSE`) logs and exits 1 instead of hanging, for direct and deploy runs.
+- [x] README adds the command row and short local-network section (LAN URL, `/test`, firewall note, env pass-through, `VITE_SERVER_URL`/port caveats, Ctrl+C).
+- [x] Full `npm test`, lint, typecheck, build, `smoke:m4`, and live LAN HTTP `/` + `/test` + WS join via `ws://<lan-ip>:2567` pass; no custom static-host script, no large QA harness.
+
+**Not in scope**
+
+Custom static HTTP server/banner/security hardening, LAN IP detection script, large QA harness; changing game rules, server/client ports, or Vite dev behavior.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | orchestrator | Re-triage slim plan (option 1) | ready; oversized commit dropped from history; agent config and BUG-007 retained | This ticket |
+| 2026-12-21 | implementer | Slim client URL helper, server listen-error exit, deploy script, tests | DONE: 8 tests; full suite 35 files/275 tests; lint/typecheck/build PASS; separate server/preview live checks PASS (preview prints Network URL, `/test` 200); leftover preview process cleaned by orchestrator | `packages/client/src/net/serverUrl.ts`, `serverUrl.test.ts`, `main.ts`, `packages/server/src/index.ts`, `package.json` |
+| 2026-12-21 | orchestrator | README slim local-network docs | UPDATED: command row + short Local network play section | `README.md` |
+| 2026-12-21 | verifier | Independent slim FEAT-005 verification | PASS: 35 files/275 tests, lint/typecheck/build PASS; live `npm run deploy` on LAN 192.168.100.2: Network URL `http://192.168.100.2:4173`, `/` + asset + `/test` 200, `0.0.0.0:4173/2567`, two SDK clients playing over `ws://192.168.100.2:2567` in 592 ms, `smoke:m4` PASS, tree-kill freed ports/0 orphans; EADDRINUSE exits 1 in 1.1 s; README accurate. Cleanup: orchestrator killed leftover blocker PID/temp files | Verifier report |
+| 2026-12-21 | reviewer | Read-only slim FEAT-005 review | APPROVE: no substantive findings; optional Low note on whitespace-only `VITE_SERVER_URL` (non-blocking); residual: interactive Ctrl+C/2nd device, env pass-through `ARENA_MIN_PLAYERS` not discriminated from default | Reviewer report |
+| 2026-12-21 | orchestrator | Release gate | PASS: 35 files/275 tests, lint, typecheck, build, `smoke:m4` (server stopped, port free), live `npm run deploy` evidence above; clean expected-files diff; no custom server/QA harness | This ticket |
+| 2026-12-21 | orchestrator | Commit FEAT-005 | pending | — |
 
 ### BUG-001 — Projectile display feels slightly laggy in multiplayer playtest
 

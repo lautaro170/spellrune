@@ -30,6 +30,7 @@ Other commands:
 | Command | Purpose |
 | :--- | :--- |
 | `npm run build` | Build shared, server, and client packages |
+| `npm run deploy` | Build and host the game for local-network play |
 | `npm run typecheck` | Build shared, then typecheck server and client |
 | `npm test` | Run Vitest headless tests |
 | `npm run test:watch` | Run Vitest in watch mode |
@@ -42,6 +43,20 @@ Other commands:
 ## Test room
 
 Open http://localhost:5173/test to join the dedicated test room (`arena-test`) instead of the normal arena at `/`. The test room spawns the player immediately with a passive dummy enemy, never runs a countdown, match end, or PvE, and resets the dummy on death. A live panel lets you change the LMB/RMB spells and the four rune slots (including Empty) at any time; changes apply immediately. Normal arena behavior at `/` is unchanged.
+
+## Local network play
+
+Build and host the game for other devices on your local network:
+
+```bash
+npm run deploy
+```
+
+This builds all packages, starts the Colyseus server on `0.0.0.0:2567`, and serves the built client with Vite preview on `0.0.0.0:4173`. Open the printed Network URL (`http://<lan-ip>:4173`) on other devices; the browser connects to `ws://<lan-ip>:2567` automatically. The test room is at `http://<lan-ip>:4173/test`.
+
+- Allow Node.js through the host firewall if other devices cannot connect.
+- `ARENA_MIN_PLAYERS` and `ARENA_COUNTDOWN_SECONDS` pass through to the server (`NODE_ENV` is not forced, so the default minimum is `2`). `VITE_SERVER_URL` overrides the WebSocket URL at build time; if `PORT` is changed from `2567`, rebuild with `VITE_SERVER_URL=ws://<host>:<port>`.
+- Press Ctrl+C to stop both processes.
 
 ## Workspace layout
 
