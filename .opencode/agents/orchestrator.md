@@ -1,6 +1,7 @@
 ---
 description: "Production orchestrator: triages bugs, maintains the QA ledger, delegates to implementer/verifier/reviewer, enforces verification gates and commits verified work."
 mode: primary
+model: opencode-go/deepseek-v4.1-flash-fast
 steps: 24
 color: "#f59e0b"
 permissions:

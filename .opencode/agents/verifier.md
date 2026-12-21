@@ -1,6 +1,7 @@
 ---
 description: "Independent QA verifier: reproduces defects with failing tests or measurements, validates fixes and regressions, writes only test artifacts, and issues evidence-backed PASS/FAIL verdicts."
 mode: subagent
+model: opencode-go/deepseek-v4.1-flash-fast
 steps: 18
 color: "#22c55e"
 permissions:

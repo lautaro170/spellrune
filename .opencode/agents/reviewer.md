@@ -1,6 +1,7 @@
 ---
 description: "Read-only senior reviewer: audits diffs for correctness, rule conflicts, concurrency/lifecycle bugs, determinism, architecture boundaries, security, and missing tests."
 mode: subagent
+model: opencode-go/deepseek-v4.1-flash-fast
 steps: 12
 color: "#a78bfa"
 permissions:

@@ -1,6 +1,7 @@
 ---
 description: "Scoped implementation worker: fixes assigned defects or implements assigned changes with focused tests, reports evidence, and never commits or delegates."
 mode: subagent
+model: opencode-go/deepseek-v4.1-flash-fast
 steps: 18
 color: "#38bdf8"
 permissions:
