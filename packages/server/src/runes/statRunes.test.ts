@@ -159,9 +159,9 @@ describe('FEAT-009 stat-only runes', () => {
 
     expect(player.lmbCooldownSec).toBeCloseTo(1.2 * 0.8, 6);
     const projectile = [...world.projectiles.values()][0];
-    expect(projectile?.snapshot.damage).toBeCloseTo(22 * 1.15 * 1.2, 6);
+    expect(projectile?.snapshot.damage).toBeCloseTo(12 * 1.15 * 1.2, 6);
     expect(projectile?.snapshot.expiryAoeDamage).toBeCloseTo(
-      30 * 1.15 * 1.2,
+      20 * 1.15 * 1.2,
       6,
     );
   });

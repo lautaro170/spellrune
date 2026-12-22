@@ -272,12 +272,12 @@ describe('FEAT-009 stacking with existing runes and Stone (independent)', () => 
 
     const projectile = [...world.projectiles.values()][0];
     expect(projectile).toBeDefined();
-    expect(projectile?.snapshot.damage).toBeCloseTo(22 * 1.15 * 1.2, 6);
+    expect(projectile?.snapshot.damage).toBeCloseTo(12 * 1.15 * 1.2, 6);
     expect(projectile?.snapshot.expiryAoeDamage).toBeCloseTo(
-      30 * 1.15 * 1.2,
+      20 * 1.15 * 1.2,
       6,
     );
-    expect(projectile?.damage).toBeCloseTo(30.36, 6);
+    expect(projectile?.damage).toBeCloseTo(16.56, 6);
   });
 
   it('Magical Mushrooms x Sulfur expiry explosion deals the scaled damage to a target', () => {
@@ -298,8 +298,8 @@ describe('FEAT-009 stacking with existing runes and Stone (independent)', () => 
       ticks += 1;
     }
     expect(world.projectiles.size).toBe(0);
-    expect(target.hp).toBeCloseTo(100 - 30 * 1.15 * 1.2, 5);
-    expect(target.hp).toBeCloseTo(58.6, 5);
+    expect(target.hp).toBeCloseTo(100 - 20 * 1.15 * 1.2, 5);
+    expect(target.hp).toBeCloseTo(72.4, 5);
   });
 
   it('Vitality Stone x Glass Archmage = 100 Max HP with HP% preserved in both equip orders', () => {

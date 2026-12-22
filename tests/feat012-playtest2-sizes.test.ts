@@ -178,7 +178,8 @@ describe('FEAT-012 playtest 2 projectile sizes (independent verification)', () =
     expect(cinder.formation).toBe('fan');
     expect(cinder.baseCount).toBe(1);
     expect(cinder.spreadRadians).toBe(0);
-    expect(cinder.damage).toBe(22);
+    // Damage values updated by FEAT-013 (Cinder Bomb option A); radii unchanged.
+    expect(cinder.damage).toBe(12);
     expect(cinder.speed).toBe(480);
     expect(cinder.radius).toBe(14);
     expect(cinder.maxRange).toBe(560);
@@ -186,7 +187,7 @@ describe('FEAT-012 playtest 2 projectile sizes (independent verification)', () =
     expect(cinder.staminaCost).toBe(20);
     expect(cinder.knockback).toBe(90);
     expect(cinder.expiryAoeRadius).toBe(120);
-    expect(cinder.expiryAoeDamage).toBe(30);
+    expect(cinder.expiryAoeDamage).toBe(20);
     expect(cinder.detonatesAtMaxRange).toBe(true);
 
     const arcaneCast = castOnce('arcane-bolt');

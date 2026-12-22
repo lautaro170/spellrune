@@ -39,6 +39,8 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-010 | done | Medium | Runes/tuning + simulation combat hooks | Vampiric Spark: remove ICD and heal 10% of all damage dealt | orchestrator | Committed `9c9ea7a`. Verifier PASS: 10 independent tests (`tests/feat010-vampiric-spark.test.ts`) + 63 targeted; config `{ healFraction: 0.1 }` no `icdSec`; 10% of actual DH/EX/HZ damage to players and mobs; two hits <0.5 s both heal, no `owner.icds` entry; snapshot direct-hit vs live-equipped explosion/hazard; zero-damage/dead-owner/clamp/rounding guards; Counter blast heal; stale verifier tests updated. Full gate 48 files/418 tests + lint/typecheck/build pass (no schema/net/client change → online smoke not required). |
 | FEAT-011 | done | Medium | Client/net presentation (interpolation) | Render own projectiles from latest snapshot with bounded extrapolation (remove 100 ms cast display delay) | orchestrator | Committed `cbe42be`. Verifier PASS: 9 independent tests (`tests/feat011-own-projectile-render.test.ts`) + 72 targeted; own projectiles from latest + clamped [0, 0.06] s vx/vy extrapolation, no duplicate/delayed copy, latest-only appears, absent-from-latest dropped; remote + legacy stay on 100 ms interpolation; `INTERPOLATION_DELAY_SEC = 0.1` unchanged; client-only visual diff. Full gate 49 files/431 tests + lint/typecheck/build + smoke:m4 exit 0. Residual: ≤0.06 s visual overshoot at wall/expiry/despawn; manual browser check pending. |
 | FEAT-012 | done | Medium | Rules/tuning data | Playtest 2: Star Dust projectile size ×3 (radius 24); Flame Wave radius +30% (36.4) | orchestrator | Committed `ed7ac9c`. Verifier PASS: 5 independent tests (`tests/feat012-playtest2-sizes.test.ts`) + 37 targeted; exact config values + all other fields unchanged, cast radii propagated, size multipliers (Glass ×2 → 48/72.8, Sniper ×0.75 → 18/27.3), Arcane/Cinder unchanged, FEAT-007 geometry valid at new radii; stale verifier test assertions updated. Full gate 50 files/436 tests + lint/typecheck/build pass. Residual: manual browser size/readability check, balance watch. |
+| FEAT-013 | verified | Medium | Rules/tuning data + combat | Cinder Bomb option A: lower instant burst (direct 12, explosion 20), keep field at 10/tick (divisor 2) | orchestrator | Verifier PASS: 9 independent tests (`tests/feat013-cinder-option-a.test.ts`) + 73 targeted; config 12/20/divisor 2, field tick unchanged (10/5/12/20), burst 32, two unbuffed 64<100, Glass×Overcharge×3=96, triggers/timing/radius unchanged, docs drift clean. Full gate 51 files/445 tests + lint/typecheck/build PASS. |
+| FEAT-014 | ready | Medium | Client render + schema projection + tuning | Star Dust stomp feel (cast shockwave VFX + dust + camera shake + knockback 70) and Flame Wave flamethrower visuals (flickering flame cone + ember trail + nozzle glow) | orchestrator | Owner approved suggestions; visual-only except Star Dust knockback 25→70. Queued after FEAT-013 (shared spells.ts/constants/docs). See ticket. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -655,3 +657,60 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
 - [ ] Full gate passes; commit.
 
 **Not in scope:** Stomp/flamethrower presentation mechanics/visuals (design discussion only), Cinder Bomb countermeasures (separate decision), damage/speed/range changes.
+
+## FEAT-013 — Cinder Bomb option A: lower instant burst, keep field
+
+- **Status:** verified
+- **Reported:** 2026-12-21 — owner ruling: "Regarding cinder, do only the A, that will be enough." (Option A = lower instant burst, keep field as the damage; no rune cap/telegraph/field-trigger changes.)
+- **Spec:** `packages/shared/src/spells.ts`, `packages/shared/src/constants.ts` (`COMBAT.cinderFieldDamageDivisor`), `docs/RULES.md` §2.3/§2.4/§4.2, `docs/TUNING.md` §4/§11.
+
+**Ruled values**
+
+- `cinder-bomb`: `damage` 22 → **12**; `expiryAoeDamage` 30 → **20**. All other fields unchanged (`radius 14`, `speed 480`, `maxRange 560`, `cooldownSec 1.20`, `staminaCost 20`, `knockback 90`, `expiryAoeRadius 120`, `detonatesAtMaxRange true`).
+- `COMBAT.cinderFieldDamageDivisor` 3 → **2** so field tick damage stays the same effective values: `roundGameValue(expiryAoeDamage / 2)` = 10 base (20/2), 5 Ghost (10/2), 12 Heavy Shot (24/2), 20 Glass ×2 (40/2) — identical to before because both 30→20 and /3→/2.
+- Resulting instant direct-hit burst: 12 + 20 = **32** (was 52); two unbuffed casts = 64 (< 100); Heavy ×1.2 = 38.4; Glass ×2 = 64; Glass × Overcharge ×3 = 96 (< 100). Triple-stack ×3.9 (~125) is an accepted residual (owner chose A only).
+- Field trigger points (all Cinder detonations), duration 1 s, 2×0.5 s ticks, radius 120, hazard semantics, and all other rules unchanged.
+
+**Acceptance criteria**
+
+- [x] `spells.ts` + `COMBAT` divisor updated; `RULES.md` (`expiryAoeDamage / 3` → `/ 2`, field bullet, §2.4) and `TUNING.md` §4 table/keys/§11 pacing updated; no stale `/ 3` or 22+30=52 references in RULES/TUNING.
+- [x] Implementer-owned tests updated (cinder damage/expiry expectations, Boomerang+Cinder, Mushrooms×Sulfur, etc.) and `scripts/qa/feat-003-online.mjs` if it hardcodes dummy HP delta; verifier-owned tests updated by verifier (`feat006`, `feat008-cinder-field`, `feat009-new-runes`, `feat010-vampiric-spark`, `feat012` if needed) + independent tests.
+- [x] Full gate passes; commit.
+
+**Not in scope:** Rune multiplier cap/exception, explosion falloff, fuse telegraph, field triggers, cooldown/stamina changes, other spells.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-21 | implementer | Cinder Bomb config/divisor/docs + implementer tests | DONE: `spells.ts` 12/20, `cinderFieldDamageDivisor` 2, RULES/TUNING updated, combat/runes/statRunes/catalogs tests updated | Working tree diff |
+| 2026-12-21 | verifier | Independent FEAT-013 verification + stale verifier test updates | PASS: `tests/feat013-cinder-option-a.test.ts` 9 independent tests + 73 targeted; full suite 51 files/445 tests; lint/typecheck PASS; QA scripts no hardcoded old cinder values | Verifier report |
+| 2026-12-21 | orchestrator | Release gate | PASS: 51 files/445 tests, lint, typecheck, build; clean intended-files diff; no schema/net/client change so online smoke not required | This ticket |
+
+## FEAT-014 — Playtest 2 presentation: Star Dust stomp feel + Flame Wave flamethrower visuals
+
+- **Status:** ready
+- **Reported:** 2026-12-21 — owner ruling: "Regarding fire wave, and star dust, the suggestions are OK, implement" (first-pass suggestions: Star Dust cast ring + dust puffs + camera shake + knockback 70; Flame Wave flickering flame cone + ember trail + nozzle glow).
+- **Spec:** `packages/shared/src/spells.ts` (star-dust knockback), `packages/shared/src/constants.ts` (`COMBAT.stompPulseVisualSec`), `packages/server/src/sim/{World,entities}.ts`, `packages/server/src/room/{ArenaState,ArenaRoom}.ts`, `packages/client/src/net/state.ts`, `packages/client/src/render/{scene,projectileShapes}.ts` + new visual helpers, `docs/TUNING.md` §4, `docs/RULES.md` if needed. Follow the existing `cinderBlasts`/`cinderVisuals`/pooled-layer patterns.
+
+**A. Star Dust — stomp feel**
+
+- Tuning: `star-dust.knockback` 25 → **70** (only stat change; radius 24, damage 20, ring 6, speed 620, maxRange 300, cooldown 0.7, stamina 18 unchanged).
+- Server visual pulse: every **successful** Star Dust LMB cast spawns one transient pulse at the cast origin (caster centre) with `radius` = final cast `maxRange` (after rune modifiers like Sniper's Lens/Mirror World) and lifetime `COMBAT.stompPulseVisualSec = 0.35` s; failed casts / other spells spawn none; Ghost Shot does not spawn an extra pulse (the original cast already did). Stored as `world.stompPulses` (`StompPulseSim { id, x, y, radius, startedAt, expiresAt }`), expired in `expireTimedObjects`, projected through a view-filtered `StompPulseSchema` on `ArenaState` (`stompPulses` map) with the same ArenaRoom sync/AOI/spectator/cleanup handling as `cinderBlasts`.
+- Client: extras adds `stompPulses` (`{ x, y, radius, startedAt, expiresAt }`); render an expanding ground shockwave ring (scale ~0.25→1.0 of radius, alpha fading over lifetime) + deterministic radial dust puffs, pooled Graphics; small client-only camera shake when a pulse is active near the camera (amplitude decays across the pulse lifetime; safe to apply as world offset in `SceneRenderer.update`). Pure helper `stompVisuals.ts` (`stompPulseVisual`, shake offset/amplitude) + unit tests.
+- Texture/geometry: Star Dust shard shape stays `'shard'` from FEAT-007.
+
+**B. Flame Wave — flamethrower visuals (visual-only)**
+
+- Keep `projectileShapes.ts` mapping unchanged (`flame-wave` → wave kind; FEAT-007 tests must stay green) and special-case Flame Wave rendering in `scene.ts` with a new pure helper (e.g. `flameVisuals.ts`): flickering flame plume/cone (bright inner core + orange outer, tapering ragged tip) oriented along flight angle, deterministic flicker from projectile id hash + simulation time (scale/alpha/wobble), hot rounded nozzle glow at the plume tail, and an ember trail (small deterministic trailing embers behind the projectile). Use pooled/pre-drawn geometry so frames don't re-tessellate large Graphics every frame (BUG-008 invariant).
+- No Flame Wave gameplay/stat changes (radius 36.4, damage 12, speed 800, range 368, cooldown 0.20, stamina 5, knockback 40, single projectile unchanged).
+
+**Acceptance criteria**
+
+- [ ] Star Dust knockback 70; pulse spawned only on successful Star Dust cast with correct origin/radius/lifetime; expires and is removed from state + views; AOI for seated viewers, visible to spectators; client extras projection + ring/dust/shake helpers tested.
+- [ ] Flame Wave visual helper tests (flicker determinism/bounds, ember trail offsets, no NaN, finite geometry); renderer keeps pooled-architecture/perf invariants; other spells unchanged; FEAT-007 shape tests green.
+- [ ] Docs: `TUNING.md` §4 star-dust knockback 70 + `stompPulseVisualSec` key; RULES only if needed (visual-only).
+- [ ] Full gate + online smoke (schema changes) + independent verification; manual browser visual check residual.
+- [ ] Commit.
+
+**Not in scope:** Star Dust projectile count/damage/range/cooldown changes; Flame Wave burn DoT / piercing / fire rate changes; sound (no audio system); local cast prediction; new runes.

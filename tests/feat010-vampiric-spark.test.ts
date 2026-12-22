@@ -175,7 +175,7 @@ describe('FEAT-010 Vampiric Spark player damage healing (independent)', () => {
     expect(a2.hp).toBeCloseTo(50, 6);
 
     // Equip after cast with Cinder: direct hit is snapshot-scoped (no heal),
-    // explosion uses the live equipped rune (heals 30 * 0.1 = 3).
+    // explosion uses the live equipped rune (heals 20 * 0.1 = 2).
     const liveWorld = new World({ seed: 1, mapData: OPEN_MAP });
     const a3 = liveWorld.addPlayer('a', { x: 0, y: 0 });
     const t3 = liveWorld.addPlayer('t', { x: 200, y: 0 });
@@ -185,9 +185,9 @@ describe('FEAT-010 Vampiric Spark player damage healing (independent)', () => {
     castLmb(liveWorld, a3.id, 1000, 0);
     expect(liveWorld.grantRune(a3.id, 'vampiric-spark')).toBe(true);
     advanceUntil(liveWorld, () => liveWorld.cinderFields.size > 0, 60);
-    expect(t3.hp).toBe(48); // 22 direct + 30 explosion
-    expect(a3.hp).toBeCloseTo(50 + 30 * 0.1, 6);
-    expect(a3.hp).toBeCloseTo(53, 6);
+    expect(t3.hp).toBe(68); // 12 direct + 20 explosion
+    expect(a3.hp).toBeCloseTo(50 + 20 * 0.1, 6);
+    expect(a3.hp).toBeCloseTo(52, 6);
   });
 
   it('Cinder Bomb direct hit, explosion, and field ticks each heal 10% of actual damage', () => {
@@ -201,17 +201,17 @@ describe('FEAT-010 Vampiric Spark player damage healing (independent)', () => {
 
     castLmb(world, caster.id, 1000, 0);
     advanceUntil(world, () => world.cinderFields.size > 0, 60);
-    // Direct 22 + explosion 30 = 52 actual damage -> 5.2 heal before ticks.
-    expect(target.hp).toBe(48);
-    expect(caster.hp).toBeCloseTo(50 + 52 * 0.1, 6);
-    expect(caster.hp).toBeCloseTo(55.2, 6);
+    // Direct 12 + explosion 20 = 32 actual damage -> 3.2 heal before ticks.
+    expect(target.hp).toBe(68);
+    expect(caster.hp).toBeCloseTo(50 + 32 * 0.1, 6);
+    expect(caster.hp).toBeCloseTo(53.2, 6);
 
     stepMany(world, 15);
-    expect(target.hp).toBe(38);
-    expect(caster.hp).toBeCloseTo(56.2, 6);
+    expect(target.hp).toBe(58);
+    expect(caster.hp).toBeCloseTo(54.2, 6);
     stepMany(world, 15);
-    expect(target.hp).toBe(28);
-    expect(caster.hp).toBeCloseTo(57.2, 6);
+    expect(target.hp).toBe(48);
+    expect(caster.hp).toBeCloseTo(55.2, 6);
     expect(world.cinderFields.size).toBe(0);
     expect(caster.icds.has('vampiric-spark')).toBe(false);
   });
@@ -336,16 +336,16 @@ describe('FEAT-010 Vampiric Spark mob damage healing (independent)', () => {
     castLmb(world, caster.id, 1000, 0);
     advanceUntil(world, () => world.cinderFields.size > 0, 60);
     // Max-range explosion at x = 560 (radius 120) hits the wisp at x = 600.
-    expect(wisp.hp).toBe(30); // 60 - 30 explosion
-    expect(caster.hp).toBeCloseTo(50 + 30 * 0.1, 6);
-    expect(caster.hp).toBeCloseTo(53, 6);
+    expect(wisp.hp).toBe(40); // 60 - 20 explosion
+    expect(caster.hp).toBeCloseTo(50 + 20 * 0.1, 6);
+    expect(caster.hp).toBeCloseTo(52, 6);
 
+    stepMany(world, 15);
+    expect(wisp.hp).toBe(30);
+    expect(caster.hp).toBeCloseTo(53, 6);
     stepMany(world, 15);
     expect(wisp.hp).toBe(20);
     expect(caster.hp).toBeCloseTo(54, 6);
-    stepMany(world, 15);
-    expect(wisp.hp).toBe(10);
-    expect(caster.hp).toBeCloseTo(55, 6);
     expect(world.cinderFields.size).toBe(0);
     expect(caster.icds.has('vampiric-spark')).toBe(false);
   });

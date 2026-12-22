@@ -245,6 +245,6 @@ export const COMBAT = {
   cinderFieldDurationSec: 1.0,
   cinderFieldTickIntervalSec: 0.5,
   cinderFieldMaxTicks: 2,
-  cinderFieldDamageDivisor: 3,
+  cinderFieldDamageDivisor: 2,
   cinderBlastVisualSec: 0.4,
 } as const;

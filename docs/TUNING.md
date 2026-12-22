@@ -108,7 +108,7 @@ Verbatim from `packages/shared/src/spells.ts` (`LMB_SPELLS`) [CODE]. Knockback i
 | Spell | Formation (base count) | Spread (rad) | Damage | Speed (u/s) | Radius (u) | Max range (u) | Cooldown (s) | Stamina | Knockback (u) | Expiry AoE radius / damage | Detonates at max range |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
 | `arcane-bolt` Arcane Bolt | fan (1) | 0 | 18 | 720 | 12 | 700 | 0.35 | 8 | 60 | 0 / 0 | no |
-| `cinder-bomb` Cinder Bomb | fan (1) | 0 | 22 | 480 | 14 | 560 | 1.20 | 20 | 90 | 120 / 30 | yes |
+| `cinder-bomb` Cinder Bomb | fan (1) | 0 | 12 | 480 | 14 | 560 | 1.20 | 20 | 90 | 120 / 20 | yes |
 | `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 36.4 | 368 | 0.20 | 5 | 40 | 0 / 0 | no |
 | `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 24 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
 
@@ -124,9 +124,9 @@ Common LMB rules and defaults:
 | `cinderFieldDurationSec` | 1.0 | [GUESS] RULES §4.2 | Lingering Cinder Hazard field lifetime after every detonation. |
 | `cinderFieldTickIntervalSec` | 0.5 | [GUESS] RULES §4.2 | Field ticks at +0.5 s and +1.0 s from spawn. |
 | `cinderFieldMaxTicks` | 2 | [GUESS] RULES §4.2 | Total field ticks. |
-| `cinderFieldDamageDivisor` | 3 | [GUESS] RULES §4.2 | Tick damage = `roundGameValue(expiryAoeDamage / 3)`: 10 base, 5 Ghost copy, 12 Heavy Shot. |
+| `cinderFieldDamageDivisor` | 2 | [GUESS] RULES §4.2 | Tick damage = `roundGameValue(expiryAoeDamage / 2)`: 10 base, 5 Ghost copy, 12 Heavy Shot. |
 | `cinderBlastVisualSec` | 0.4 | [GUESS] FEAT-008 | Synced transient explosion visual lifetime (expanding ring + flash). |
-| `CINDER_DIRECT_PLUS_EXPLOSION` | 22 + 30 on a centred direct hit (52) | derived |
+| `CINDER_DIRECT_PLUS_EXPLOSION` | 12 + 20 on a centred direct hit (32) | derived |
 | `SPELL_SHARED_COOLDOWN_GROUP` | one cooldown per player (single LMB spell) | RULES §2.1 |
 
 ---
@@ -361,7 +361,7 @@ Derived from the baseline above; recompute if an input value changes. These are 
 | Base HP TTK, Arcane Bolt only (all hits) | 6 hits; 5 × 0.35 = 1.75 s between first and last hit |
 | Base HP TTK, Flame Wave only | 9 hits; 8 × 0.20 = 1.60 s |
 | Burst, Star Dust all 6 shards hit | 120 damage |
-| Burst, Cinder Bomb centred direct hit | 22 + 30 = 52 damage (then 120 u explosion falloff-free radius) |
+| Burst, Cinder Bomb centred direct hit | 12 + 20 = 32 damage (then 120 u explosion falloff-free radius) |
 | Dash: speed / distance / cooldown / cost | 1833.33 u/s; 220 u; 2.2 s; 25 stamina |
 | Overtime respawn sequence | 8, 13, 18, …, 58, 60 s (per prior own Overtime deaths) |
 | Archon cadence | first 2:30 (warn 2:15); thereafter death + 3:00 (warn death + 2:45) |

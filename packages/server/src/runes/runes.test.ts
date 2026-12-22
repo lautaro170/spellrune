@@ -156,8 +156,8 @@ describe('Tier 1 cast runes', () => {
     expect(world.projectiles.size).toBe(1);
 
     stepMany(world, 60);
-    // Origin explosion (30) plus both Cinder field ticks (2 x 10).
-    expect(nearOrigin.hp).toBe(50);
+    // Origin explosion (20) plus both Cinder field ticks (2 x 10).
+    expect(nearOrigin.hp).toBe(60);
     expect(beyondRange.hp).toBe(100);
     expect(world.projectiles.size).toBe(0);
   });

@@ -57,7 +57,7 @@ function onlyProjectile(world: World): ProjectileSim {
   return projectile;
 }
 
-// Radii updated by FEAT-012 (playtest 2); all other FEAT-006 values stand.
+// Radii updated by FEAT-012 (playtest 2); Cinder Bomb damage updated by FEAT-013.
 describe('FEAT-006 spell balance pass (independent verification)', () => {
   it('Flame Wave casts with 5 stamina / 0.20 s cooldown and expires at 368 u path length', () => {
     const config = LMB_SPELLS['flame-wave'];
@@ -199,14 +199,15 @@ describe('FEAT-006 spell balance pass (independent verification)', () => {
   it('Cinder Bomb cast cooldown is 1.20 s with other values unchanged', () => {
     const config = LMB_SPELLS['cinder-bomb'];
     expect(config.cooldownSec).toBe(1.2);
-    expect(config.damage).toBe(22);
+    // Damage values updated by FEAT-013 (Cinder Bomb option A).
+    expect(config.damage).toBe(12);
     expect(config.radius).toBe(14);
     expect(config.speed).toBe(480);
     expect(config.maxRange).toBe(560);
     expect(config.staminaCost).toBe(20);
     expect(config.knockback).toBe(90);
     expect(config.expiryAoeRadius).toBe(120);
-    expect(config.expiryAoeDamage).toBe(30);
+    expect(config.expiryAoeDamage).toBe(20);
 
     const { world, player } = castOnce('cinder-bomb');
     const firstReadyAt = player.lmbReadyAt;
@@ -216,7 +217,7 @@ describe('FEAT-006 spell balance pass (independent verification)', () => {
     expect(firstReadyAt).toBeCloseTo(world.now + 1.2, 6);
 
     const firstProjectile = onlyProjectile(world);
-    expect(firstProjectile.damage).toBeCloseTo(22, 6);
+    expect(firstProjectile.damage).toBeCloseTo(12, 6);
     expect(firstProjectile.radius).toBeCloseTo(14, 6);
 
     // Cast happened on tick 1; 1.20 s = 36 ticks, so ready boundary is tick 37.

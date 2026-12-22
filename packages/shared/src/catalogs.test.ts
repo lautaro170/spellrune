@@ -58,10 +58,10 @@ describe('static catalogs', () => {
 
     const cinderBomb = LMB_SPELLS['cinder-bomb'];
     expect(cinderBomb.cooldownSec).toBe(1.2);
-    expect(cinderBomb.damage).toBe(22);
+    expect(cinderBomb.damage).toBe(12);
     expect(cinderBomb.radius).toBe(14);
     expect(cinderBomb.expiryAoeRadius).toBe(120);
-    expect(cinderBomb.expiryAoeDamage).toBe(30);
+    expect(cinderBomb.expiryAoeDamage).toBe(20);
 
     const arcaneBolt = LMB_SPELLS['arcane-bolt'];
     expect(arcaneBolt.radius).toBe(12);

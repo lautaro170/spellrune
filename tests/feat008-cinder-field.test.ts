@@ -162,21 +162,21 @@ describe('FEAT-008 Cinder Bomb lingering field: detonation points', () => {
     expect(field.nextTickAt).toBeCloseTo(spawnNow + 0.5, 6);
     expect(field.expiresAt).toBeCloseTo(spawnNow + 1.0, 6);
 
-    // The max-range explosion already hit the target once (30).
-    expect(target.hp).toBe(70);
+    // The max-range explosion already hit the target once (20).
+    expect(target.hp).toBe(80);
     stepMany(world, 14); // just before +0.5 s
-    expect(target.hp).toBe(70);
+    expect(target.hp).toBe(80);
     stepMany(world, 1); // +0.5 s tick
-    expect(target.hp).toBe(60);
+    expect(target.hp).toBe(70);
     expect(fields(world)).toHaveLength(1);
     stepMany(world, 14); // just before +1.0 s
-    expect(target.hp).toBe(60);
+    expect(target.hp).toBe(70);
     stepMany(world, 1); // +1.0 s tick, then cleanup
-    expect(target.hp).toBe(50);
+    expect(target.hp).toBe(60);
     expect(fieldMap(world).size).toBe(0);
 
     stepMany(world, 20);
-    expect(target.hp).toBe(50);
+    expect(target.hp).toBe(60);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -197,12 +197,12 @@ describe('FEAT-008 Cinder Bomb lingering field: detonation points', () => {
     expect(field.x).toBeCloseTo(166, 3);
     expect(field.y).toBeCloseTo(0, 6);
     expect(field.radius).toBe(120);
-    expect(target.hp).toBe(48); // 100 - 22 direct - 30 explosion
+    expect(target.hp).toBe(68); // 100 - 12 direct - 20 explosion
 
     stepMany(world, 15);
-    expect(target.hp).toBe(38);
+    expect(target.hp).toBe(58);
     stepMany(world, 15);
-    expect(target.hp).toBe(28);
+    expect(target.hp).toBe(48);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -223,12 +223,12 @@ describe('FEAT-008 Cinder Bomb lingering field: detonation points', () => {
     expect(field.x).toBeCloseTo(224, 1);
     expect(field.y).toBeCloseTo(0, 6);
     expect(world.projectiles.size).toBe(0);
-    expect(target.hp).toBe(70); // 100 - 30 explosion
+    expect(target.hp).toBe(80); // 100 - 20 explosion
 
     stepMany(world, 15);
-    expect(target.hp).toBe(60);
+    expect(target.hp).toBe(70);
     stepMany(world, 15);
-    expect(target.hp).toBe(50);
+    expect(target.hp).toBe(60);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -256,16 +256,16 @@ describe('FEAT-008 Cinder Bomb lingering field: detonation points', () => {
     expect(field.y).toBeCloseTo(0, 3);
     expect(field.ownerId).toBe(caster.id);
     expect(world.projectiles.size).toBe(0);
-    expect(nearOrigin.hp).toBe(70); // 30 explosion at origin
+    expect(nearOrigin.hp).toBe(80); // 20 explosion at origin
 
+    stepMany(world, 14);
+    expect(nearOrigin.hp).toBe(80);
+    stepMany(world, 1);
+    expect(nearOrigin.hp).toBe(70);
     stepMany(world, 14);
     expect(nearOrigin.hp).toBe(70);
     stepMany(world, 1);
     expect(nearOrigin.hp).toBe(60);
-    stepMany(world, 14);
-    expect(nearOrigin.hp).toBe(60);
-    stepMany(world, 1);
-    expect(nearOrigin.hp).toBe(50);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -292,12 +292,12 @@ describe('FEAT-008 Cinder Bomb lingering field: detonation points', () => {
     expect(field.y).toBeCloseTo(0, 6);
     expect(fieldMap(world).size).toBe(1);
     expect(world.projectiles.size).toBe(0);
-    expect(enemy.hp).toBe(48); // 100 - 22 direct - 30 explosion
+    expect(enemy.hp).toBe(68); // 100 - 12 direct - 20 explosion
 
     stepMany(world, 15);
-    expect(enemy.hp).toBe(38);
+    expect(enemy.hp).toBe(58);
     stepMany(world, 15);
-    expect(enemy.hp).toBe(28);
+    expect(enemy.hp).toBe(48);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -405,15 +405,15 @@ describe('FEAT-008 Cinder field damage, scaling, and hazard semantics', () => {
     expect(field).toBeDefined();
     if (field === undefined) return;
 
-    expect(field.damage).toBe(12); // round(30 * 1.2 / 3)
+    expect(field.damage).toBe(12); // round(20 * 1.2 / 2)
     expect(field.radius).toBe(120);
     expect(field.maxTicks).toBe(2);
-    expect(target.hp).toBe(64); // 100 - 36 explosion
+    expect(target.hp).toBe(76); // 100 - 24 explosion
 
     stepMany(world, 15);
-    expect(target.hp).toBe(52);
+    expect(target.hp).toBe(64);
     stepMany(world, 15);
-    expect(target.hp).toBe(40);
+    expect(target.hp).toBe(52);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -509,13 +509,13 @@ describe('FEAT-008 Cinder field damage, scaling, and hazard semantics', () => {
 
     waitForField(world);
     expect(world.fuses.size).toBe(0);
-    expect(target.hp).toBe(70);
+    expect(target.hp).toBe(80);
 
     stepMany(world, 15);
-    expect(target.hp).toBe(60);
+    expect(target.hp).toBe(70);
     expect(world.fuses.size).toBe(0);
     stepMany(world, 15);
-    expect(target.hp).toBe(50);
+    expect(target.hp).toBe(60);
     expect(world.fuses.size).toBe(0);
     expect(fieldMap(world).size).toBe(0);
   });
@@ -587,16 +587,16 @@ describe('FEAT-008 Cinder field damage, scaling, and hazard semantics', () => {
 
     const spawned = waitForField(world);
     expect(spawned).toHaveLength(1);
-    expect(wisp.hp).toBe(30); // 60 - 30 explosion
+    expect(wisp.hp).toBe(40); // 60 - 20 explosion
 
+    stepMany(world, 14);
+    expect(wisp.hp).toBe(40);
+    stepMany(world, 1);
+    expect(wisp.hp).toBe(30);
     stepMany(world, 14);
     expect(wisp.hp).toBe(30);
     stepMany(world, 1);
     expect(wisp.hp).toBe(20);
-    stepMany(world, 14);
-    expect(wisp.hp).toBe(20);
-    stepMany(world, 1);
-    expect(wisp.hp).toBe(10);
     expect(fieldMap(world).size).toBe(0);
   });
 
@@ -625,8 +625,8 @@ describe('FEAT-008 same-owner hazard overlap', () => {
     fieldMap(world);
     advanceUntil(world, () => (rawFields(world)?.size ?? 0) >= 2, 180);
     expect(world.now).toBeCloseTo(50 / 30, 2);
-    // By tick 50: original explosion 30, ghost explosion 15, original field tick 10.
-    expect(target.hp).toBe(45);
+    // By tick 50: original explosion 20, ghost explosion 10, original field tick 10.
+    expect(target.hp).toBe(60);
 
     // Tick 65: original second tick (10) and ghost first tick (5) coincide.
     const before65 = target.hp;
@@ -660,10 +660,10 @@ describe('FEAT-008 same-owner hazard overlap', () => {
     expect(spawned).toHaveLength(1);
     expect(spawned[0]?.x).toBeCloseTo(86, 1);
     expect(world.puddles.size).toBe(1);
-    expect(target.hp).toBe(70); // 100 - 30 explosion
+    expect(target.hp).toBe(80); // 100 - 20 explosion
 
     stepMany(world, 14); // tick 20: no hazard tick yet
-    expect(target.hp).toBe(70);
+    expect(target.hp).toBe(80);
 
     const before21 = target.hp;
     stepMany(world, 1); // tick 21: field and puddle both due

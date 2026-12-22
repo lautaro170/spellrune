@@ -217,8 +217,8 @@ describe('projectile collisions and damage', () => {
     world.enqueueInput(attacker.id, aimAt(attacker, 1000, 0));
     stepMany(world, 30);
 
-    // 22 direct + 30 explosion + one Cinder field tick (10) at +0.5 s.
-    expect(victim.hp).toBe(100 - 22 - 30 - 10);
+    // 12 direct + 20 explosion + one Cinder field tick (10) at +0.5 s.
+    expect(victim.hp).toBe(100 - 12 - 20 - 10);
     expect(world.projectiles.size).toBe(0);
   });
 
@@ -229,7 +229,7 @@ describe('projectile collisions and damage', () => {
     wallWorld.setLmbSpell(wallAttacker.id, 'cinder-bomb');
     wallWorld.enqueueInput(wallAttacker.id, aimAt(wallAttacker, 1000, 0));
     stepMany(wallWorld, 25);
-    expect(wallVictim.hp).toBe(70);
+    expect(wallVictim.hp).toBe(80);
     expect(wallWorld.projectiles.size).toBe(0);
 
     const rangeWorld = new World({ seed: 1, mapData: OPEN_MAP });
@@ -238,7 +238,7 @@ describe('projectile collisions and damage', () => {
     rangeWorld.setLmbSpell(rangeAttacker.id, 'cinder-bomb');
     rangeWorld.enqueueInput(rangeAttacker.id, aimAt(rangeAttacker, 1000, 0));
     stepMany(rangeWorld, 45);
-    expect(rangeVictim.hp).toBe(70);
+    expect(rangeVictim.hp).toBe(80);
     expect(rangeWorld.projectiles.size).toBe(0);
   });
 
@@ -255,8 +255,8 @@ describe('projectile collisions and damage', () => {
 
     // By tick 30 the Cinder field has resolved its first 10-damage tick,
     // which also overlaps the nearby target; the distant target is untouched.
-    expect(victim.hp).toBe(38);
-    expect(nearby.hp).toBe(60);
+    expect(victim.hp).toBe(58);
+    expect(nearby.hp).toBe(70);
     expect(distant.hp).toBe(100);
   });
 

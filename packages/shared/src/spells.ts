@@ -46,7 +46,7 @@ export const LMB_SPELLS = {
     formation: 'fan',
     baseCount: 1,
     spreadRadians: 0,
-    damage: 22,
+    damage: 12,
     speed: 480,
     radius: 14,
     maxRange: 560,
@@ -54,7 +54,7 @@ export const LMB_SPELLS = {
     staminaCost: 20,
     knockback: 90,
     expiryAoeRadius: 120,
-    expiryAoeDamage: 30,
+    expiryAoeDamage: 20,
     detonatesAtMaxRange: true,
   },
   'flame-wave': {
