@@ -37,6 +37,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | BUG-009 | triage | Medium | Simulation/combat hooks | DirectHit hooks not fired for mob hits; Sticky Fuse cannot attach/resolve on mobs | orchestrator | Found in FEAT-008 review (out of scope): `applyProjectileHitToMob` skips `runProjectileHitHooks`; `processFuses` only resolves player targets, contrary to RULES §2.3/§10 (Sticky Fuse targets players or mobs). Needs reproduction + owner confirmation of scope/priority. |
 | FEAT-009 | done | Medium | Runes/economy + simulation stats | Four new stat runes: Vitality Stone (T1), Magical Mushrooms (T1), Magical Boots (T1), Maniac Wizard (T2) | orchestrator | Committed `ec68382`.  Verifier PASS: `tests/feat009-new-runes.test.ts` 26 tests + 30 targeted (56 total); rune order/tuning, each effect + reversal, stacking (Maniac×Mercury 0.425, Mushrooms×Sulfur, Vitality×Glass 100 HP HP% preserved), cooldown rounding across all spells, running cooldowns unchanged, Maniac leaves rune ICDs untouched, pool 26/14/9/3 conservation, test-room acceptance; RULES/TUNING match code. Stale counts in `plan.md`/`Description.md` remain (permission-blocked, non-authoritative). Gate 47 files/407 tests green. |
 | FEAT-010 | done | Medium | Runes/tuning + simulation combat hooks | Vampiric Spark: remove ICD and heal 10% of all damage dealt | orchestrator | Committed `9c9ea7a`. Verifier PASS: 10 independent tests (`tests/feat010-vampiric-spark.test.ts`) + 63 targeted; config `{ healFraction: 0.1 }` no `icdSec`; 10% of actual DH/EX/HZ damage to players and mobs; two hits <0.5 s both heal, no `owner.icds` entry; snapshot direct-hit vs live-equipped explosion/hazard; zero-damage/dead-owner/clamp/rounding guards; Counter blast heal; stale verifier tests updated. Full gate 48 files/418 tests + lint/typecheck/build pass (no schema/net/client change → online smoke not required). |
+| FEAT-011 | verified | Medium | Client/net presentation (interpolation) | Render own projectiles from latest snapshot with bounded extrapolation (remove 100 ms cast display delay) | orchestrator | Verifier PASS: 9 independent tests (`tests/feat011-own-projectile-render.test.ts`) + 72 targeted; own projectiles from latest + clamped [0, 0.06] s vx/vy extrapolation, no duplicate/delayed copy, latest-only appears, absent-from-latest dropped; remote + legacy stay on 100 ms interpolation; `INTERPOLATION_DELAY_SEC = 0.1` unchanged; client-only visual diff. Full gate 49 files/431 tests + lint/typecheck/build + smoke:m4 exit 0. Residual: ≤0.06 s visual overshoot at wall/expiry/despawn; manual browser check pending. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -609,3 +610,27 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
 - [ ] Full gate passes; commit.
 
 **Not in scope:** Other runes' ICDs (Sticky Fuse 3.0 s stays), kill credit, heal cap overflow, event-taxonomy changes.
+
+## FEAT-011 — Render own projectiles from latest snapshot with bounded extrapolation
+
+- **Status:** ready
+- **Reported:** 2026-12-21 — owner approved the recommended interpolation option for own projectiles.
+- **Spec:** `packages/client/src/net/state.ts` (`InterpolationBuffer.sample`, `extractSnapshot`, `ProjectileSample`), `packages/client/src/main.ts` (`renderFrame`, `estimatedServerTime`), `packages/server/src/room/ArenaState.ts` (`ProjectileSchema` already projects `ownerId`, `vx`, `vy`); `docs/TUNING.md` §1/§9 (100 ms interpolation buffer for remote entities/projectiles stays unchanged).
+
+**Requested behavior (visual-only, no gameplay/hit changes)**
+
+- Local player's own projectiles (`ownerId` == local player's numeric id, i.e. map key in `state.players`) render from the **latest** received snapshot, not the 100 ms-delayed interpolation sample.
+- Smooth between 20 Hz patches via bounded velocity extrapolation: `extrapolation = clamp(renderSimulationTime − latest.simulationTime, 0, OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC)` where `renderSimulationTime` is the client's `estimatedServerTime()` and `OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC = 0.06` s (≈ one 20 Hz patch interval). Position = latest snapshot position + `vx`/`vy` × extrapolation. Without a render time (tests/other callers), extrapolation is 0 (latest positions).
+- Own projectiles are excluded from the delayed interpolation loop (no duplicates, no 100 ms-old own projectile; removed promptly once absent from latest).
+- Remote players, mobs and remote projectiles keep the existing 100 ms interpolation (`INTERPOLATION_DELAY_SEC = 0.1` unchanged); extras unchanged; no schema/protocol/server changes.
+- Visual only: no cast/hit prediction; server remains authoritative for hits/expiry.
+
+**Acceptance criteria**
+
+- [ ] `sample(localPlayerKey, renderSimulationTime?)` returns own projectiles from `latest` at `x + vx*extrap, y + vy*extrap` with extrapolation clamped to `[0, 0.06]`; own projectile present only in latest still renders immediately; own projectile absent from latest is not rendered; remote projectiles still use the 100 ms delay; no duplicate own projectile entries.
+- [ ] `extractSnapshot` carries `ownerId`/`vx`/`vy` in `ProjectileSample` (optional for legacy fixtures, treated as missing remote when absent).
+- [ ] `main.ts` passes `estimatedServerTime()` to `sample` and reuses it for `SceneRenderer.update` simulation time.
+- [ ] Unit tests (implementer + independent verifier) and full gate pass; no change to INTERPOLATION_DELAY_SEC or server.
+- [ ] Residual: wall/expiry/despawn overshoot bounded to ≤ 0.06 s of travel; manual browser check pending.
+
+**Not in scope:** Lowering `INTERPOLATION_DELAY_SEC`, local cast/hit prediction, remote-entity interpolation changes, schema/protocol changes, muzzle-flash VFX.

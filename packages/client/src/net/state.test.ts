@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   INTERPOLATION_DELAY_SEC,
   InterpolationBuffer,
+  OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC,
   extractSnapshot,
   type ClientCinderBlastState,
   type ClientCinderFieldState,
   type ClientProjectileState,
   type ClientState,
+  type ProjectileSample,
   type StateSnapshot,
 } from './state.js';
 
@@ -36,6 +38,39 @@ function snapshot(
       ],
     ]),
   };
+}
+
+function projectileSnapshot(
+  simulationTime: number,
+  projectiles: [string, ProjectileSample][],
+): StateSnapshot {
+  return {
+    tick: Math.round(simulationTime * 30),
+    simulationTime,
+    players: new Map([['1', { x: 0, y: 0, hp: 100, maxHp: 100, alive: true }]]),
+    projectiles: new Map(projectiles),
+  };
+}
+
+function ownProjectile(
+  x: number,
+  y: number,
+  vx = 500,
+  vy = 0,
+): [string, ProjectileSample] {
+  return [
+    '10',
+    {
+      x,
+      y,
+      spellId: 'arcane-bolt',
+      radius: 10,
+      angle: 0,
+      ownerId: 1,
+      vx,
+      vy,
+    },
+  ];
 }
 
 function clientStateWithProjectiles(
@@ -178,6 +213,86 @@ describe('InterpolationBuffer', () => {
     const sampled = buffer.sample(null);
     expect(sampled.extras.cinderFields).toHaveLength(1);
     expect(sampled.extras.cinderBlasts).toHaveLength(1);
+  });
+
+  it('renders own projectiles from the latest snapshot with bounded velocity extrapolation', () => {
+    const buffer = new InterpolationBuffer();
+    buffer.push(projectileSnapshot(1.0, [ownProjectile(100, 200, 500, -200)]));
+    buffer.push(projectileSnapshot(1.1, [ownProjectile(300, 200, 500, -200)]));
+    buffer.push(projectileSnapshot(1.2, [ownProjectile(500, 200, 500, -200)]));
+
+    // Latest is 1.2 s; render time 1.23 s extrapolates 0.03 s from latest,
+    // not the 1.1 s interpolated position the legacy path would produce.
+    const sampled = buffer.sample('1', 1.23);
+    expect(sampled.projectiles).toHaveLength(1);
+    expect(sampled.projectiles[0]?.x).toBeCloseTo(515, 6);
+    expect(sampled.projectiles[0]?.y).toBeCloseTo(194, 6);
+    expect(OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC).toBe(0.06);
+  });
+
+  it('clamps own projectile extrapolation to [0, OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC]', () => {
+    const buffer = new InterpolationBuffer();
+    buffer.push(projectileSnapshot(1.0, [ownProjectile(100, 0)]));
+    buffer.push(projectileSnapshot(1.2, [ownProjectile(500, 0)]));
+
+    const farAhead = buffer.sample('1', 5.0);
+    expect(farAhead.projectiles[0]?.x).toBeCloseTo(500 + 500 * 0.06, 6);
+    expect(buffer.sample('1', 1.2).projectiles[0]?.x).toBeCloseTo(500, 6);
+    expect(buffer.sample('1', 1.0).projectiles[0]?.x).toBeCloseTo(500, 6);
+    expect(buffer.sample('1').projectiles[0]?.x).toBeCloseTo(500, 6);
+    expect(buffer.sample('1', Number.NaN).projectiles[0]?.x).toBeCloseTo(500, 6);
+  });
+
+  it('renders own projectiles only from the latest snapshot without duplicates', () => {
+    const buffer = new InterpolationBuffer();
+    buffer.push(projectileSnapshot(1.0, [ownProjectile(100, 0)]));
+    buffer.push(projectileSnapshot(1.1, []));
+    // Own projectile absent from latest is not rendered, even while an older
+    // snapshot still contains it.
+    expect(buffer.sample('1', 1.11).projectiles).toHaveLength(0);
+
+    // Own projectile present only in the latest snapshot renders immediately
+    // and is not duplicated by the delayed interpolation path.
+    buffer.push(projectileSnapshot(1.2, [ownProjectile(900, 0)]));
+    const sampled = buffer.sample('1', 1.2);
+    expect(sampled.projectiles.map((projectile) => projectile.id)).toEqual(['10']);
+    expect(sampled.projectiles[0]?.x).toBeCloseTo(900, 6);
+  });
+
+  it('keeps remote and legacy projectiles on the 100 ms interpolation path', () => {
+    const remote = (x: number): [string, ProjectileSample] => [
+      '20',
+      {
+        x,
+        y: 0,
+        spellId: 'arcane-bolt',
+        radius: 10,
+        angle: 0,
+        ownerId: 2,
+        vx: 100,
+        vy: 0,
+      },
+    ];
+    const legacy = (x: number): [string, ProjectileSample] => [
+      '30',
+      { x, y: 0, spellId: 'arcane-bolt', radius: 10, angle: 0 },
+    ];
+    const buffer = new InterpolationBuffer();
+    buffer.push(projectileSnapshot(1.0, [remote(0), legacy(0)]));
+    buffer.push(projectileSnapshot(1.1, [remote(100), legacy(100)]));
+    buffer.push(projectileSnapshot(1.2, [remote(200), legacy(200)]));
+
+    const sampled = buffer.sample('1', 1.23);
+    expect(sampled.projectiles.map((projectile) => projectile.id).sort()).toEqual([
+      '20',
+      '30',
+    ]);
+    expect(
+      sampled.projectiles.find((projectile) => projectile.id === '20')?.x,
+    ).toBeCloseTo(100, 6);
+    expect(
+      sampled.projectiles.find((projectile) => projectile.id === '30')?.x,
+    ).toBeCloseTo(100, 6);
   });
 
   it('drops entities absent from the newest snapshot', () => {

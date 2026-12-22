@@ -16,6 +16,10 @@ import type {
 import { velocityAngle } from '../render/projectileShapes.js';
 
 export const INTERPOLATION_DELAY_SEC = 0.1;
+// Own projectiles render from the latest snapshot and extrapolate forward by at
+// most roughly one 20 Hz patch interval, so they never overshoot a wall/expiry
+// by more than ~0.06 s of travel before the next authoritative patch arrives.
+export const OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC = 0.06;
 
 export interface ClientMap<T> {
   forEach(callback: (value: T, key: string) => void): void;
@@ -176,6 +180,11 @@ export interface ProjectileSample {
   readonly spellId: string;
   readonly radius: number;
   readonly angle: number;
+  // Optional so legacy fixtures still type-check; a missing ownerId means the
+  // projectile is never treated as the local player's own.
+  readonly ownerId?: number;
+  readonly vx?: number;
+  readonly vy?: number;
 }
 
 export interface StateSnapshot {
@@ -232,6 +241,9 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       spellId: projectile.spellId,
       radius: projectile.radius,
       angle: velocityAngle(projectile.vx, projectile.vy),
+      ownerId: projectile.ownerId,
+      vx: projectile.vx,
+      vy: projectile.vy,
     });
   });
 
@@ -360,6 +372,7 @@ export class InterpolationBuffer {
 
   sample(
     localPlayerKey: string | null,
+    renderSimulationTime?: number,
   ): {
     players: RenderPlayer[];
     projectiles: RenderProjectile[];
@@ -369,6 +382,19 @@ export class InterpolationBuffer {
     if (latest === null) {
       return { players: [], projectiles: [], extras: EMPTY_EXTRAS };
     }
+    const localOwnerId =
+      localPlayerKey !== null && /^\d+$/.test(localPlayerKey)
+        ? Number(localPlayerKey)
+        : null;
+    const extrapolation =
+      localOwnerId !== null &&
+      renderSimulationTime !== undefined &&
+      Number.isFinite(renderSimulationTime)
+        ? Math.min(
+            OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC,
+            Math.max(0, renderSimulationTime - latest.simulationTime),
+          )
+        : 0;
     const renderTime = latest.simulationTime - INTERPOLATION_DELAY_SEC;
     let older = this.snapshots[0] ?? latest;
     let newer = latest;
@@ -418,8 +444,25 @@ export class InterpolationBuffer {
     }
 
     const projectiles: RenderProjectile[] = [];
+    for (const [key, latestSample] of latest.projectiles) {
+      if (latestSample === undefined) continue;
+      if (localOwnerId === null || latestSample.ownerId !== localOwnerId) {
+        continue;
+      }
+      projectiles.push({
+        id: key,
+        x: latestSample.x + (latestSample.vx ?? 0) * extrapolation,
+        y: latestSample.y + (latestSample.vy ?? 0) * extrapolation,
+        spellId: latestSample.spellId,
+        radius: latestSample.radius,
+        angle: latestSample.angle,
+      });
+    }
     for (const [key, newerSample] of newer.projectiles) {
       if (newerSample === undefined) continue;
+      if (localOwnerId !== null && newerSample.ownerId === localOwnerId) {
+        continue;
+      }
       const olderSample = older.projectiles.get(key);
       const x =
         olderSample === undefined

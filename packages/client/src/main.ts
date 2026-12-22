@@ -1252,7 +1252,8 @@ async function bootstrap(): Promise<void> {
     const local = predictor?.state ?? null;
     const camera = local === null ? { x: 0, y: 0 } : { x: local.x, y: local.y };
 
-    const sampled = interpolation.sample(localKey);
+    const simulationTime = estimatedServerTime();
+    const sampled = interpolation.sample(localKey, simulationTime);
     const players: RenderPlayer[] = [];
     if (local !== null && latestLocal !== null && latestLocal.spawned) {
       players.push({
@@ -1272,7 +1273,7 @@ async function bootstrap(): Promise<void> {
       players,
       projectiles: sampled.projectiles,
       extras: sampled.extras,
-      simulationTime: estimatedServerTime(),
+      simulationTime,
       visionMultiplier: latestLocal?.visionMultiplier ?? 1,
     });
     if (minimapThrottle.shouldRun(performance.now())) {
