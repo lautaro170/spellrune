@@ -57,16 +57,17 @@ function onlyProjectile(world: World): ProjectileSim {
   return projectile;
 }
 
+// Radii updated by FEAT-012 (playtest 2); all other FEAT-006 values stand.
 describe('FEAT-006 spell balance pass (independent verification)', () => {
   it('Flame Wave casts with 5 stamina / 0.20 s cooldown and expires at 368 u path length', () => {
     const config = LMB_SPELLS['flame-wave'];
-    // Owner-ruled values; everything else unchanged.
+    // Owner-ruled values; everything else unchanged (radius updated by FEAT-012).
     expect(config.cooldownSec).toBe(0.2);
     expect(config.staminaCost).toBe(5);
     expect(config.maxRange).toBe(368);
     expect(config.speed).toBe(800);
     expect(config.damage).toBe(12);
-    expect(config.radius).toBe(28);
+    expect(config.radius).toBe(36.4);
     expect(config.knockback).toBe(40);
 
     const { world, player } = castOnce('flame-wave');
@@ -169,7 +170,8 @@ describe('FEAT-006 spell balance pass (independent verification)', () => {
     expect(config.baseCount).toBe(6);
     expect(config.spreadRadians).toBeCloseTo(Math.PI * 2, 9);
     expect(config.speed).toBe(620);
-    expect(config.radius).toBe(8);
+    // Radius updated by FEAT-012 (playtest 2: 8 -> 24).
+    expect(config.radius).toBe(24);
     expect(config.maxRange).toBe(300);
     expect(config.cooldownSec).toBe(0.7);
     expect(config.staminaCost).toBe(18);
@@ -185,7 +187,7 @@ describe('FEAT-006 spell balance pass (independent verification)', () => {
     for (const projectile of world.projectiles.values()) {
       expect(projectile.damage).toBeCloseTo(20, 6);
       expect(projectile.snapshot.damage).toBeCloseTo(20, 6);
-      expect(projectile.radius).toBeCloseTo(8, 6);
+      expect(projectile.radius).toBeCloseTo(24, 6);
       expect(Math.hypot(projectile.vx, projectile.vy)).toBeCloseTo(620, 6);
       vxSum += projectile.vx;
       vySum += projectile.vy;

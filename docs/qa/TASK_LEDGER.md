@@ -38,6 +38,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-009 | done | Medium | Runes/economy + simulation stats | Four new stat runes: Vitality Stone (T1), Magical Mushrooms (T1), Magical Boots (T1), Maniac Wizard (T2) | orchestrator | Committed `ec68382`.  Verifier PASS: `tests/feat009-new-runes.test.ts` 26 tests + 30 targeted (56 total); rune order/tuning, each effect + reversal, stacking (Maniac×Mercury 0.425, Mushrooms×Sulfur, Vitality×Glass 100 HP HP% preserved), cooldown rounding across all spells, running cooldowns unchanged, Maniac leaves rune ICDs untouched, pool 26/14/9/3 conservation, test-room acceptance; RULES/TUNING match code. Stale counts in `plan.md`/`Description.md` remain (permission-blocked, non-authoritative). Gate 47 files/407 tests green. |
 | FEAT-010 | done | Medium | Runes/tuning + simulation combat hooks | Vampiric Spark: remove ICD and heal 10% of all damage dealt | orchestrator | Committed `9c9ea7a`. Verifier PASS: 10 independent tests (`tests/feat010-vampiric-spark.test.ts`) + 63 targeted; config `{ healFraction: 0.1 }` no `icdSec`; 10% of actual DH/EX/HZ damage to players and mobs; two hits <0.5 s both heal, no `owner.icds` entry; snapshot direct-hit vs live-equipped explosion/hazard; zero-damage/dead-owner/clamp/rounding guards; Counter blast heal; stale verifier tests updated. Full gate 48 files/418 tests + lint/typecheck/build pass (no schema/net/client change → online smoke not required). |
 | FEAT-011 | done | Medium | Client/net presentation (interpolation) | Render own projectiles from latest snapshot with bounded extrapolation (remove 100 ms cast display delay) | orchestrator | Committed `cbe42be`. Verifier PASS: 9 independent tests (`tests/feat011-own-projectile-render.test.ts`) + 72 targeted; own projectiles from latest + clamped [0, 0.06] s vx/vy extrapolation, no duplicate/delayed copy, latest-only appears, absent-from-latest dropped; remote + legacy stay on 100 ms interpolation; `INTERPOLATION_DELAY_SEC = 0.1` unchanged; client-only visual diff. Full gate 49 files/431 tests + lint/typecheck/build + smoke:m4 exit 0. Residual: ≤0.06 s visual overshoot at wall/expiry/despawn; manual browser check pending. |
+| FEAT-012 | verified | Medium | Rules/tuning data | Playtest 2: Star Dust projectile size ×3 (radius 24); Flame Wave radius +30% (36.4) | orchestrator | Verifier PASS: 5 independent tests (`tests/feat012-playtest2-sizes.test.ts`) + 37 targeted; exact config values + all other fields unchanged, cast radii propagated, size multipliers (Glass ×2 → 48/72.8, Sniper ×0.75 → 18/27.3), Arcane/Cinder unchanged, FEAT-007 geometry valid at new radii; stale verifier test assertions updated. Full gate 50 files/436 tests + lint/typecheck/build pass. Residual: manual browser size/readability check, balance watch. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -634,3 +635,23 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
 - [ ] Residual: wall/expiry/despawn overshoot bounded to ≤ 0.06 s of travel; manual browser check pending.
 
 **Not in scope:** Lowering `INTERPOLATION_DELAY_SEC`, local cast/hit prediction, remote-entity interpolation changes, schema/protocol changes, muzzle-flash VFX.
+
+## FEAT-012 — Playtest 2: Star Dust & Flame Wave projectile size increases
+
+- **Status:** ready
+- **Reported:** 2026-12-21 by user (playtest 2): "increase hugely the size of the bullet for star dust ... increase also the 30% the size of the fire wave".
+- **Spec:** `packages/shared/src/spells.ts`, `docs/TUNING.md` §4; radius is the projectile hitbox (`snapshot.radius`) and scales visuals via FEAT-007 helpers.
+
+**Ruled values**
+
+- Star Dust `radius` 8 → **24** (×3; "huge", makes the 6-shard ring read as a stomp pulse while keeping projectiles for rune/stat compatibility).
+- Flame Wave `radius` 28 → **36.4** (+30%).
+- All other fields unchanged (damage, speed, maxRange, cooldown, stamina, count, formation, knockback, expiry AoE).
+
+**Acceptance criteria**
+
+- [ ] `spells.ts` values + `docs/TUNING.md` §4 table updated; no other spell fields changed.
+- [ ] Catalog/behavior tests updated (verifier-owned `tests/feat006-spell-tuning.test.ts` old radius assertions); verifier adds/updates independent checks for the new radii and unchanged neighbours.
+- [ ] Full gate passes; commit.
+
+**Not in scope:** Stomp/flamethrower presentation mechanics/visuals (design discussion only), Cinder Bomb countermeasures (separate decision), damage/speed/range changes.

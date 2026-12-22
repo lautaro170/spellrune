@@ -109,8 +109,8 @@ Verbatim from `packages/shared/src/spells.ts` (`LMB_SPELLS`) [CODE]. Knockback i
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
 | `arcane-bolt` Arcane Bolt | fan (1) | 0 | 18 | 720 | 12 | 700 | 0.35 | 8 | 60 | 0 / 0 | no |
 | `cinder-bomb` Cinder Bomb | fan (1) | 0 | 22 | 480 | 14 | 560 | 1.20 | 20 | 90 | 120 / 30 | yes |
-| `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 28 | 368 | 0.20 | 5 | 40 | 0 / 0 | no |
-| `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 8 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
+| `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 36.4 | 368 | 0.20 | 5 | 40 | 0 / 0 | no |
+| `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 24 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
 
 Common LMB rules and defaults:
 

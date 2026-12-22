@@ -40,20 +40,21 @@ describe('static catalogs', () => {
     expect(LMB_SPELLS['star-dust'].baseCount).toBe(6);
   });
 
-  it('encodes the FEAT-006 tuned LMB spell values', () => {
+  it('encodes the tuned LMB spell values', () => {
     const flameWave = LMB_SPELLS['flame-wave'];
     expect(flameWave.cooldownSec).toBe(0.2);
     expect(flameWave.staminaCost).toBe(5);
     expect(flameWave.maxRange).toBe(368);
     expect(flameWave.damage).toBe(12);
     expect(flameWave.speed).toBe(800);
-    expect(flameWave.radius).toBe(28);
+    expect(flameWave.radius).toBe(36.4);
 
     const starDust = LMB_SPELLS['star-dust'];
     expect(starDust.damage).toBe(20);
     expect(starDust.formation).toBe('ring');
     expect(starDust.baseCount).toBe(6);
     expect(starDust.spreadRadians).toBeCloseTo(Math.PI * 2, 9);
+    expect(starDust.radius).toBe(24);
 
     const cinderBomb = LMB_SPELLS['cinder-bomb'];
     expect(cinderBomb.cooldownSec).toBe(1.2);
