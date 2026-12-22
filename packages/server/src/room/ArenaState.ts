@@ -115,6 +115,32 @@ export const PuddleSchema = schema(
 );
 export type PuddleSchema = SchemaType<typeof PuddleSchema>;
 
+export const CinderFieldSchema = schema(
+  {
+    ownerId: t.int32().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+    ticksDone: t.uint8().view(),
+    maxTicks: t.uint8().view(),
+    expiresAt: t.number().view(),
+  },
+  'CinderFieldSchema',
+);
+export type CinderFieldSchema = SchemaType<typeof CinderFieldSchema>;
+
+export const CinderBlastSchema = schema(
+  {
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+    startedAt: t.number().view(),
+    expiresAt: t.number().view(),
+  },
+  'CinderBlastSchema',
+);
+export type CinderBlastSchema = SchemaType<typeof CinderBlastSchema>;
+
 export const FuseSchema = schema(
   {
     ownerId: t.int32().view(),
@@ -181,6 +207,8 @@ export const ArenaState = schema(
     walls: t.map(WallSchema).view(),
     drops: t.map(DropSchema).view(),
     puddles: t.map(PuddleSchema).view(),
+    cinderFields: t.map(CinderFieldSchema).view(),
+    cinderBlasts: t.map(CinderBlastSchema).view(),
     fuses: t.map(FuseSchema).view(),
     hooks: t.map(HookSchema).view(),
     mobProjectiles: t.map(MobProjectileSchema).view(),

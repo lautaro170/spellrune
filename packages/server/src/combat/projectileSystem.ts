@@ -176,13 +176,7 @@ export function stepProjectiles(world: World): void {
         }
         moveProjectileTo(projectile, event.point, projectile.snapshot.maxRange);
         if (projectile.snapshot.detonatesAtMaxRange) {
-          explode(
-            world,
-            projectile.ownerId,
-            event.point,
-            projectile.snapshot.expiryAoeRadius,
-            projectile.snapshot.expiryAoeDamage,
-          );
+          detonateProjectile(world, projectile, event.point);
         }
         terminateProjectile(projectile);
         break;
@@ -358,18 +352,7 @@ function applyProjectileHit(
     );
   }
 
-  if (
-    projectile.snapshot.expiryAoeRadius > 0 &&
-    projectile.snapshot.expiryAoeDamage > 0
-  ) {
-    explode(
-      world,
-      projectile.ownerId,
-      point,
-      projectile.snapshot.expiryAoeRadius,
-      projectile.snapshot.expiryAoeDamage,
-    );
-  }
+  detonateProjectile(world, projectile, point);
 }
 
 function applyProjectileHitToMob(
@@ -379,18 +362,7 @@ function applyProjectileHitToMob(
   point: Vec2,
 ): void {
   world.applyDamageToMob(mobId, projectile.damage, projectile.ownerId, 'direct');
-  if (
-    projectile.snapshot.expiryAoeRadius > 0 &&
-    projectile.snapshot.expiryAoeDamage > 0
-  ) {
-    explode(
-      world,
-      projectile.ownerId,
-      point,
-      projectile.snapshot.expiryAoeRadius,
-      projectile.snapshot.expiryAoeDamage,
-    );
-  }
+  detonateProjectile(world, projectile, point);
 }
 
 function expireProjectile(
@@ -398,19 +370,31 @@ function expireProjectile(
   projectile: ProjectileSim,
   point: Vec2,
 ): void {
-  if (
-    projectile.snapshot.expiryAoeRadius > 0 &&
-    projectile.snapshot.expiryAoeDamage > 0
-  ) {
-    explode(
-      world,
-      projectile.ownerId,
-      point,
-      projectile.snapshot.expiryAoeRadius,
-      projectile.snapshot.expiryAoeDamage,
-    );
-  }
+  detonateProjectile(world, projectile, point);
   terminateProjectile(projectile);
+}
+
+/**
+ * Single resolution point for a detonating projectile (direct hit, wall/boundary
+ * expiry, max-range expiry, Boomerang return origin/hit/wall): applies the
+ * shared Explosion, then records the Cinder Bomb blast visual + lingering
+ * Hazard field for Cinder only. Non-projectile termination (Spell Eater) never
+ * reaches this helper.
+ */
+function detonateProjectile(
+  world: World,
+  projectile: ProjectileSim,
+  point: Vec2,
+): void {
+  const radius = projectile.snapshot.expiryAoeRadius;
+  const damage = projectile.snapshot.expiryAoeDamage;
+  if (radius <= 0 || damage <= 0) {
+    return;
+  }
+  explode(world, projectile.ownerId, point, radius, damage);
+  if (projectile.snapshot.spellId === 'cinder-bomb') {
+    world.spawnCinderDetonation(projectile.ownerId, point, projectile.snapshot);
+  }
 }
 
 function reflectProjectile(projectile: ProjectileSim, normal: Vec2): void {

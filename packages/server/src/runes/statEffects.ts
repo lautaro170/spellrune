@@ -41,6 +41,28 @@ export function applyRuneStatModifiers(
       case 'hawk-eye':
         stats.visionMultiplier *= RUNE_TUNING.hawkEye.visionMultiplier;
         break;
+      case 'vitality-stone':
+        stats.maxHp *= RUNE_TUNING.vitalityStone.maxHpMultiplier;
+        break;
+      case 'magical-mushrooms':
+        stats.lmbDamageMultiplier *=
+          RUNE_TUNING.magicalMushrooms.lmbDamageMultiplier;
+        stats.maxHp *= RUNE_TUNING.magicalMushrooms.maxHpMultiplier;
+        stats.lmbCooldownMultiplier *=
+          RUNE_TUNING.magicalMushrooms.lmbCooldownMultiplier;
+        stats.rmbCooldownMultiplier *=
+          RUNE_TUNING.magicalMushrooms.rmbCooldownMultiplier;
+        break;
+      case 'magical-boots':
+        stats.moveSpeed *= RUNE_TUNING.magicalBoots.moveSpeedMultiplier;
+        break;
+      case 'maniac-wizard':
+        stats.lmbCooldownMultiplier *=
+          RUNE_TUNING.maniacWizard.lmbCooldownMultiplier;
+        stats.rmbCooldownMultiplier *=
+          RUNE_TUNING.maniacWizard.rmbCooldownMultiplier;
+        stats.dashCooldownSec *= RUNE_TUNING.maniacWizard.dashCooldownMultiplier;
+        break;
       case 'glass-archmage':
         stats.maxHp *= RUNE_TUNING.glassArchmage.maxHpMultiplier;
         stats.lmbDamageMultiplier *=

@@ -119,8 +119,11 @@ export function tryCastLmb(
 
   const config = LMB_SPELLS[player.lmbSpellId];
   world.spendStamina(player, config.staminaCost);
-  player.lmbReadyAt = world.now + config.cooldownSec;
-  player.lmbCooldownSec = config.cooldownSec;
+  const cooldownSec = roundGameValue(
+    config.cooldownSec * player.stats.lmbCooldownMultiplier,
+  );
+  player.lmbReadyAt = world.now + cooldownSec;
+  player.lmbCooldownSec = cooldownSec;
 
   if (world.now < player.protectedUntil) {
     player.protectedUntil = world.now;

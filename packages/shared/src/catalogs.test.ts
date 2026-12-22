@@ -14,8 +14,8 @@ function isValid(frame: Record<string, unknown>): boolean {
 }
 
 describe('static catalogs', () => {
-  it('exposes exactly 22 runes with 11/8/3 tier distribution', () => {
-    expect(RUNE_LIST).toHaveLength(22);
+  it('exposes exactly 26 runes with 14/9/3 tier distribution', () => {
+    expect(RUNE_LIST).toHaveLength(26);
     expect(Object.keys(RUNES).sort()).toEqual([...RUNE_IDS].sort());
 
     const tiers = RUNE_LIST.reduce<Record<RuneTier, number>>(
@@ -25,12 +25,12 @@ describe('static catalogs', () => {
       },
       { 1: 0, 2: 0, 3: 0 },
     );
-    expect(tiers).toEqual({ 1: 11, 2: 8, 3: 3 });
+    expect(tiers).toEqual({ 1: 14, 2: 9, 3: 3 });
   });
 
   it('has unique names across all runes', () => {
     const names = new Set(RUNE_LIST.map((rune) => rune.name));
-    expect(names.size).toBe(22);
+    expect(names.size).toBe(26);
   });
 
   it('matches spell IDs to their configs', () => {
@@ -38,6 +38,34 @@ describe('static catalogs', () => {
     expect(Object.keys(RMB_SPELLS).sort()).toEqual([...RMB_SPELL_IDS].sort());
     expect(LMB_SPELLS['star-dust'].formation).toBe('ring');
     expect(LMB_SPELLS['star-dust'].baseCount).toBe(6);
+  });
+
+  it('encodes the FEAT-006 tuned LMB spell values', () => {
+    const flameWave = LMB_SPELLS['flame-wave'];
+    expect(flameWave.cooldownSec).toBe(0.2);
+    expect(flameWave.staminaCost).toBe(5);
+    expect(flameWave.maxRange).toBe(368);
+    expect(flameWave.damage).toBe(12);
+    expect(flameWave.speed).toBe(800);
+    expect(flameWave.radius).toBe(28);
+
+    const starDust = LMB_SPELLS['star-dust'];
+    expect(starDust.damage).toBe(20);
+    expect(starDust.formation).toBe('ring');
+    expect(starDust.baseCount).toBe(6);
+    expect(starDust.spreadRadians).toBeCloseTo(Math.PI * 2, 9);
+
+    const cinderBomb = LMB_SPELLS['cinder-bomb'];
+    expect(cinderBomb.cooldownSec).toBe(1.2);
+    expect(cinderBomb.damage).toBe(22);
+    expect(cinderBomb.radius).toBe(14);
+    expect(cinderBomb.expiryAoeRadius).toBe(120);
+    expect(cinderBomb.expiryAoeDamage).toBe(30);
+
+    const arcaneBolt = LMB_SPELLS['arcane-bolt'];
+    expect(arcaneBolt.radius).toBe(12);
+    expect(arcaneBolt.damage).toBe(18);
+    expect(arcaneBolt.cooldownSec).toBe(0.35);
   });
 
   it('gives every LMB and RMB spell a non-empty name and description', () => {

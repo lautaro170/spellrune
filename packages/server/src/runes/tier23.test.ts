@@ -105,7 +105,7 @@ describe('Tri-Fork, Ghost Shot, and Glass Archmage', () => {
     expect(player.maxHp).toBe(50);
     expect(player.hp).toBe(50);
     expect(projectile?.snapshot.damage).toBe(36);
-    expect(projectile?.snapshot.radius).toBe(20);
+    expect(projectile?.snapshot.radius).toBe(24);
   });
 });
 
@@ -213,14 +213,14 @@ describe('Catalyst Surge and Overcharge', () => {
     cast(world, player.id, 1000, 0, 1);
     const first = sortedProjectiles(world)[0];
     expect(first?.snapshot.damage).toBeCloseTo(18 * 1.3, 6);
-    expect(first?.snapshot.radius).toBeCloseTo(10 * 1.2, 6);
+    expect(first?.snapshot.radius).toBeCloseTo(12 * 1.2, 6);
     expect(player.catalystEmpowered).toBe(false);
 
     stepMany(world, 12);
     cast(world, player.id, 1000, 0, 2);
     const second = sortedProjectiles(world)[1];
     expect(second?.snapshot.damage).toBe(18);
-    expect(second?.snapshot.radius).toBe(10);
+    expect(second?.snapshot.radius).toBe(12);
   });
 
   it('Overcharge empowers a cast after 1.5 s without LMB and then resets', () => {
@@ -232,13 +232,13 @@ describe('Catalyst Surge and Overcharge', () => {
     cast(world, player.id, 1000, 0);
     const first = sortedProjectiles(world)[0];
     expect(first?.snapshot.damage).toBeCloseTo(18 * 1.5, 6);
-    expect(first?.snapshot.radius).toBe(15);
+    expect(first?.snapshot.radius).toBe(18);
 
     stepMany(world, 12);
     cast(world, player.id, 1000, 0, 1);
     const second = sortedProjectiles(world)[1];
     expect(second?.snapshot.damage).toBe(18);
-    expect(second?.snapshot.radius).toBe(10);
+    expect(second?.snapshot.radius).toBe(12);
   });
 });
 

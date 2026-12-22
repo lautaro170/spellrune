@@ -1,4 +1,6 @@
 import type {
+  RenderCinderBlast,
+  RenderCinderField,
   RenderDrop,
   RenderExtras,
   RenderFuse,
@@ -11,6 +13,7 @@ import type {
   RenderStone,
   RenderWall,
 } from '../render/scene.js';
+import { velocityAngle } from '../render/projectileShapes.js';
 
 export const INTERPOLATION_DELAY_SEC = 0.1;
 
@@ -56,6 +59,8 @@ export interface ClientProjectileState {
   readonly spellId: string;
   readonly x: number;
   readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
   readonly radius: number;
 }
 
@@ -89,6 +94,24 @@ export interface ClientPuddleState {
   readonly x: number;
   readonly y: number;
   readonly radius: number;
+}
+
+export interface ClientCinderFieldState {
+  readonly ownerId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly ticksDone: number;
+  readonly maxTicks: number;
+  readonly expiresAt: number;
+}
+
+export interface ClientCinderBlastState {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly startedAt: number;
+  readonly expiresAt: number;
 }
 
 export interface ClientFuseState {
@@ -131,6 +154,8 @@ export interface ClientState {
   readonly walls: ClientMap<ClientWallState>;
   readonly drops: ClientMap<ClientDropState>;
   readonly puddles: ClientMap<ClientPuddleState>;
+  readonly cinderFields: ClientMap<ClientCinderFieldState>;
+  readonly cinderBlasts: ClientMap<ClientCinderBlastState>;
   readonly fuses: ClientMap<ClientFuseState>;
   readonly hooks: ClientMap<ClientHookState>;
   readonly mobProjectiles: ClientMap<ClientMobProjectileState>;
@@ -150,6 +175,7 @@ export interface ProjectileSample {
   readonly y: number;
   readonly spellId: string;
   readonly radius: number;
+  readonly angle: number;
 }
 
 export interface StateSnapshot {
@@ -165,6 +191,8 @@ const EMPTY_EXTRAS: RenderExtras = {
   walls: [],
   drops: [],
   puddles: [],
+  cinderFields: [],
+  cinderBlasts: [],
   stones: [],
   fuses: [],
   hooks: [],
@@ -203,6 +231,7 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       y: projectile.y,
       spellId: projectile.spellId,
       radius: projectile.radius,
+      angle: velocityAngle(projectile.vx, projectile.vy),
     });
   });
 
@@ -238,6 +267,25 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
   const puddles: RenderPuddle[] = [];
   state.puddles?.forEach((puddle) => {
     puddles.push({ x: puddle.x, y: puddle.y, radius: puddle.radius });
+  });
+  const cinderFields: RenderCinderField[] = [];
+  state.cinderFields?.forEach((field) => {
+    cinderFields.push({
+      x: field.x,
+      y: field.y,
+      radius: field.radius,
+      expiresAt: field.expiresAt,
+    });
+  });
+  const cinderBlasts: RenderCinderBlast[] = [];
+  state.cinderBlasts?.forEach((blast) => {
+    cinderBlasts.push({
+      x: blast.x,
+      y: blast.y,
+      radius: blast.radius,
+      startedAt: blast.startedAt,
+      expiresAt: blast.expiresAt,
+    });
   });
   const stones: RenderStone[] = [];
   state.stones?.forEach((stone) => {
@@ -275,6 +323,8 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       walls,
       drops,
       puddles,
+      cinderFields,
+      cinderBlasts,
       stones,
       fuses,
       hooks,
@@ -385,6 +435,7 @@ export class InterpolationBuffer {
         y,
         spellId: newerSample.spellId,
         radius: newerSample.radius,
+        angle: newerSample.angle,
       });
     }
 

@@ -61,6 +61,29 @@ export interface PuddleSim {
   readonly damage: number;
 }
 
+export interface CinderFieldSim {
+  readonly id: number;
+  readonly ownerId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly damage: number;
+  nextTickAt: number;
+  ticksDone: number;
+  readonly maxTicks: number;
+  readonly tickIntervalSec: number;
+  readonly expiresAt: number;
+}
+
+export interface CinderBlastSim {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly startedAt: number;
+  readonly expiresAt: number;
+}
+
 export interface ScheduledGhostCast {
   readonly executeAt: number;
   readonly ownerId: number;
@@ -189,6 +212,7 @@ export interface PlayerStats {
   respawnProtectionSec: number;
   lmbDamageMultiplier: number;
   projectileSizeMultiplier: number;
+  lmbCooldownMultiplier: number;
   rmbCooldownMultiplier: number;
   visionMultiplier: number;
   phaseStride: boolean;
@@ -266,6 +290,7 @@ export function createBaseStats(): PlayerStats {
     respawnProtectionSec: BASE_STATS.respawnProtectionSec,
     lmbDamageMultiplier: 1,
     projectileSizeMultiplier: 1,
+    lmbCooldownMultiplier: 1,
     rmbCooldownMultiplier: 1,
     visionMultiplier: 1,
     phaseStride: false,

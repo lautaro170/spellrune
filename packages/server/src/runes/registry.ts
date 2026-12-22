@@ -338,32 +338,62 @@ export function runProjectileTickHooks(
   }
 }
 
+function healFromVampiricSpark(
+  world: World,
+  ownerId: number,
+  actualDamage: number,
+): void {
+  if (actualDamage <= 0) {
+    return;
+  }
+  const owner = world.players.get(ownerId);
+  if (owner === undefined || !owner.alive) {
+    return;
+  }
+  if (
+    !tryConsumeIcd(
+      owner,
+      'vampiric-spark',
+      RUNE_TUNING.vampiricSpark.icdSec,
+      world.now,
+    )
+  ) {
+    return;
+  }
+  const heal = roundGameValue(
+    actualDamage * RUNE_TUNING.vampiricSpark.healFraction,
+  );
+  owner.hp = Math.min(owner.maxHp, roundGameValue(owner.hp + heal));
+  if (owner.hp >= owner.maxHp - EPSILON) {
+    owner.hp = owner.maxHp;
+  }
+}
+
 export function runProjectileHitHooks(context: ProjectileHitContext): void {
   const { world, projectile, actualDamage } = context;
-  if (projectile.snapshot.vampiricSpark && actualDamage > 0) {
-    const owner = world.players.get(projectile.ownerId);
-    if (owner !== undefined && owner.alive) {
-      if (
-        tryConsumeIcd(
-          owner,
-          'vampiric-spark',
-          RUNE_TUNING.vampiricSpark.icdSec,
-          world.now,
-        )
-      ) {
-        const heal = roundGameValue(
-          actualDamage * RUNE_TUNING.vampiricSpark.healFraction,
-        );
-        owner.hp = Math.min(owner.maxHp, roundGameValue(owner.hp + heal));
-        if (owner.hp >= owner.maxHp - EPSILON) {
-          owner.hp = owner.maxHp;
-        }
-      }
-    }
+  if (projectile.snapshot.vampiricSpark) {
+    healFromVampiricSpark(world, projectile.ownerId, actualDamage);
   }
   for (const runeId of RUNE_IDS) {
     RUNE_DEFINITIONS[runeId]?.onProjectileHit?.(context);
   }
+}
+
+/**
+ * DamageTriggered hook (RULES §2.3): Explosion and Hazard actual damage to an
+ * enemy player heals the owner when they have Vampiric Spark equipped. Direct
+ * hits use the snapshot-scoped path in runProjectileHitHooks instead.
+ */
+export function runDamageTriggeredHooks(
+  world: World,
+  ownerId: number,
+  actualDamage: number,
+): void {
+  const owner = world.players.get(ownerId);
+  if (owner === undefined || !owner.runes.includes('vampiric-spark')) {
+    return;
+  }
+  healFromVampiricSpark(world, ownerId, actualDamage);
 }
 
 export function runRmbCastHooks(world: World, player: PlayerSim): void {

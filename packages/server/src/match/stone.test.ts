@@ -163,12 +163,12 @@ describe('disconnect, reconnect, elimination, and match end', () => {
     world.grantRune(leaver.id, 'long-dash');
     world.grantRune(leaver.id, 'hawk-eye');
     world.disconnectPlayer(leaver.id);
-    expect(world.runePool.availableCount()).toBe(20);
+    expect(world.runePool.availableCount()).toBe(24);
 
     world.eliminatePlayer(leaver.id);
     expect(world.players.has(leaver.id)).toBe(false);
     // One rune dropped on disconnect remains on the ground; the other returns.
-    expect(world.runePool.availableCount()).toBe(21);
+    expect(world.runePool.availableCount()).toBe(25);
     expect(
       [...world.drops.values()].some((drop) => drop.kind === 'rune'),
     ).toBe(true);

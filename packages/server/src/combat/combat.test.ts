@@ -69,7 +69,7 @@ describe('LMB cast pipeline', () => {
     expect(projectile.ownerId).toBe(player.id);
     expect(projectile.snapshot.spellId).toBe('arcane-bolt');
     expect(projectile.damage).toBeCloseTo(18 * 1.15, 6);
-    expect(projectile.radius).toBeCloseTo(10 * 1.15, 6);
+    expect(projectile.radius).toBeCloseTo(12 * 1.15, 6);
     expect(projectile.snapshot.damage).toBe(projectile.damage);
     expect(player.stamina).toBeCloseTo(92, 6);
     expect(player.protectedUntil).toBeLessThanOrEqual(world.now);
@@ -217,7 +217,8 @@ describe('projectile collisions and damage', () => {
     world.enqueueInput(attacker.id, aimAt(attacker, 1000, 0));
     stepMany(world, 30);
 
-    expect(victim.hp).toBe(100 - 22 - 30);
+    // 22 direct + 30 explosion + one Cinder field tick (10) at +0.5 s.
+    expect(victim.hp).toBe(100 - 22 - 30 - 10);
     expect(world.projectiles.size).toBe(0);
   });
 
@@ -252,8 +253,10 @@ describe('projectile collisions and damage', () => {
     world.enqueueInput(attacker.id, aimAt(attacker, 1000, 0));
     stepMany(world, 30);
 
-    expect(victim.hp).toBe(48);
-    expect(nearby.hp).toBe(70);
+    // By tick 30 the Cinder field has resolved its first 10-damage tick,
+    // which also overlaps the nearby target; the distant target is untouched.
+    expect(victim.hp).toBe(38);
+    expect(nearby.hp).toBe(60);
     expect(distant.hp).toBe(100);
   });
 

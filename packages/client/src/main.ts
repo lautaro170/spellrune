@@ -50,7 +50,6 @@ import {
 import {
   estimateServerTime,
   findHoveredGroundRune,
-  formatCooldownRemaining,
   getCooldownInfo,
   getRuneTooltip,
   getSpellTooltip,
@@ -67,6 +66,13 @@ import {
   roomNameForPathname,
   type RuneSelection,
 } from './ui/testRoom.js';
+import {
+  IntervalThrottle,
+  PointerOverHudState,
+  advanceFixedStep,
+  isGroundTooltipEligible,
+  spellBoxCooldownState,
+} from './ui/perf.js';
 import './style.css';
 
 const explicitServerUrl: string | undefined = import.meta.env.VITE_SERVER_URL;
@@ -496,6 +502,8 @@ async function bootstrap(): Promise<void> {
 
   const renderer = await SceneRenderer.create(host);
   const interpolation = new InterpolationBuffer();
+  const minimapThrottle = new IntervalThrottle(100);
+  const pointerOverHud = new PointerOverHudState();
   const input: InputState = {
     keys: new Set<string>(),
     mouseDown: false,
@@ -506,6 +514,14 @@ async function bootstrap(): Promise<void> {
     dashPressed: false,
     swapSlot: null,
   };
+  const refreshPointerOverHud = (): void => {
+    pointerOverHud.update(
+      isInteractiveHudTarget(
+        document.elementFromPoint(input.pointerX, input.pointerY),
+      ),
+    );
+  };
+  window.addEventListener('resize', refreshPointerOverHud);
   const uiState: UiState = {
     phase: 'waiting',
     connectedPlayers: 0,
@@ -518,7 +534,7 @@ async function bootstrap(): Promise<void> {
     archonWarning: false,
   };
 
-  bindInput(input, () => overlayVisible);
+  bindInput(input, () => overlayVisible, pointerOverHud);
   statusElement.textContent = 'Connecting…';
 
   let room: Room;
@@ -561,25 +577,73 @@ async function bootstrap(): Promise<void> {
     timer: rmbTimer,
   };
 
+  interface SpellBoxDomCache {
+    empty: boolean | null;
+    spellId: string | null;
+    overloaded: boolean | null;
+    cooldownActive: boolean | null;
+    heightPercent: number | null;
+    timerHidden: boolean | null;
+    timerText: string | null;
+    glyph: string | null;
+    name: string | null;
+  }
+  function createSpellBoxDomCache(): SpellBoxDomCache {
+    return {
+      empty: null,
+      spellId: null,
+      overloaded: null,
+      cooldownActive: null,
+      heightPercent: null,
+      timerHidden: null,
+      timerText: null,
+      glyph: null,
+      name: null,
+    };
+  }
+  const lmbCache = createSpellBoxDomCache();
+  const rmbCache = createSpellBoxDomCache();
+
+  function writeCachedText(
+    element: HTMLElement,
+    cached: string | null,
+    value: string,
+  ): string {
+    if (cached === value) {
+      return cached;
+    }
+    element.textContent = value;
+    return value;
+  }
+
   function setSpellBoxCooldown(
     view: SpellBoxView,
+    cache: SpellBoxDomCache,
     cooldown: CooldownInfo | null,
   ): void {
-    if (cooldown === null || !cooldown.active) {
-      view.box.classList.remove('spell-box--cooldown');
-      view.chargeFill.style.height = '0%';
-      view.timer.hidden = true;
-      view.timer.textContent = '';
-      return;
+    const state = spellBoxCooldownState(cooldown);
+    if (cache.cooldownActive !== state.active) {
+      view.box.classList.toggle('spell-box--cooldown', state.active);
+      cache.cooldownActive = state.active;
     }
-    view.box.classList.add('spell-box--cooldown');
-    view.chargeFill.style.height = `${cooldown.progress * 100}%`;
-    view.timer.hidden = false;
-    view.timer.textContent = formatCooldownRemaining(cooldown.remaining);
+    if (cache.heightPercent !== state.heightPercent) {
+      view.chargeFill.style.height = `${state.heightPercent}%`;
+      cache.heightPercent = state.heightPercent;
+    }
+    if (cache.timerHidden !== state.timerHidden) {
+      view.timer.hidden = state.timerHidden;
+      cache.timerHidden = state.timerHidden;
+    }
+    cache.timerText = writeCachedText(
+      view.timer,
+      cache.timerText,
+      state.timerText,
+    );
   }
 
   function updateSpellBox(
     view: SpellBoxView,
+    cache: SpellBoxDomCache,
     player: ClientPlayerState | null,
     spellId: string,
     readyAt: number,
@@ -588,47 +652,66 @@ async function bootstrap(): Promise<void> {
     overloaded: boolean,
   ): void {
     if (player === null) {
-      view.box.classList.add('spell-box--empty');
-      view.box.classList.remove(
-        'spell-box--cooldown',
-        'spell-box--overloaded',
-      );
-      view.box.removeAttribute('data-spell-id');
-      view.glyph.textContent = '—';
-      view.name.textContent = '—';
-      setSpellBoxCooldown(view, null);
+      if (cache.empty !== true) {
+        view.box.classList.add('spell-box--empty');
+        cache.empty = true;
+      }
+      if (cache.overloaded !== false) {
+        view.box.classList.remove('spell-box--overloaded');
+        cache.overloaded = false;
+      }
+      if (cache.spellId !== null) {
+        view.box.removeAttribute('data-spell-id');
+        cache.spellId = null;
+      }
+      cache.glyph = writeCachedText(view.glyph, cache.glyph, '—');
+      cache.name = writeCachedText(view.name, cache.name, '—');
+      setSpellBoxCooldown(view, cache, null);
       return;
     }
-    if (view.box.dataset.spellId !== spellId) {
+    if (cache.spellId !== spellId) {
       const tooltip = getSpellTooltip(spellId);
       const name = tooltip === null ? formatSpell(spellId) : tooltip.title;
       view.box.dataset.spellId = spellId;
-      view.box.classList.remove('spell-box--empty');
-      view.glyph.textContent = PLACEHOLDER_GLYPH;
-      view.name.textContent = name;
+      cache.spellId = spellId;
+      if (cache.empty !== false) {
+        view.box.classList.remove('spell-box--empty');
+        cache.empty = false;
+      }
+      cache.glyph = writeCachedText(view.glyph, cache.glyph, PLACEHOLDER_GLYPH);
+      cache.name = writeCachedText(view.name, cache.name, name);
     }
-    view.box.classList.toggle('spell-box--overloaded', overloaded);
+    if (cache.overloaded !== overloaded) {
+      view.box.classList.toggle('spell-box--overloaded', overloaded);
+      cache.overloaded = overloaded;
+    }
     setSpellBoxCooldown(
       view,
+      cache,
       getCooldownInfo(readyAt, cooldownSec, now),
+    );
+  }
+
+  function estimatedServerTime(): number {
+    const running = uiState.phase === 'playing' || uiState.phase === 'overtime';
+    return estimateServerTime(
+      uiState.simulationTime,
+      performance.now() - lastStateWallMs,
+      running,
     );
   }
 
   function updateSpellBoxes(): void {
     const player = latestLocal;
     if (player === null) {
-      updateSpellBox(lmbView, null, '', 0, 0, 0, false);
-      updateSpellBox(rmbView, null, '', 0, 0, 0, false);
+      updateSpellBox(lmbView, lmbCache, null, '', 0, 0, 0, false);
+      updateSpellBox(rmbView, rmbCache, null, '', 0, 0, 0, false);
       return;
     }
-    const running = uiState.phase === 'playing' || uiState.phase === 'overtime';
-    const now = estimateServerTime(
-      uiState.simulationTime,
-      performance.now() - lastStateWallMs,
-      running,
-    );
+    const now = estimatedServerTime();
     updateSpellBox(
       lmbView,
+      lmbCache,
       player,
       player.lmbSpellId,
       player.lmbReadyAt,
@@ -638,6 +721,7 @@ async function bootstrap(): Promise<void> {
     );
     updateSpellBox(
       rmbView,
+      rmbCache,
       player,
       player.rmbSpellId,
       player.rmbReadyAt,
@@ -879,6 +963,7 @@ async function bootstrap(): Promise<void> {
     overlayVisible = visible;
     if (visibilityChanged) {
       hideTooltip();
+      refreshPointerOverHud();
     }
     overlayElement.classList.toggle('overlay--visible', visible);
     overlayElement.setAttribute('aria-hidden', visible ? 'false' : 'true');
@@ -1113,6 +1198,8 @@ async function bootstrap(): Promise<void> {
     extras: RenderExtras,
   ): void {
     if (minimapContext === null) return;
+    // Scale stays pinned to the legacy 5600 extent so the minimap framing is
+    // unchanged for the current (smaller) arena bounds.
     const width = minimap.width;
     const height = minimap.height;
     minimapContext.clearRect(0, 0, width, height);
@@ -1185,20 +1272,23 @@ async function bootstrap(): Promise<void> {
       players,
       projectiles: sampled.projectiles,
       extras: sampled.extras,
+      simulationTime: estimatedServerTime(),
       visionMultiplier: latestLocal?.visionMultiplier ?? 1,
     });
-    drawMinimap(players, sampled.extras);
+    if (minimapThrottle.shouldRun(performance.now())) {
+      drawMinimap(players, sampled.extras);
+    }
     updateSpellBoxes();
 
     const groundTarget = latestLocal;
     const groundEligible =
-      !overlayVisible &&
       groundTarget !== null &&
-      groundTarget.spawned &&
-      groundTarget.alive &&
-      !isInteractiveHudTarget(
-        document.elementFromPoint(input.pointerX, input.pointerY),
-      );
+      isGroundTooltipEligible({
+        overlayVisible,
+        targetSpawned: groundTarget.spawned,
+        targetAlive: groundTarget.alive,
+        pointerOverInteractiveHud: pointerOverHud.isOver,
+      });
     if (groundEligible && groundTarget !== null) {
       const pointerWorld = renderer.screenToWorld(input.pointerX, input.pointerY);
       const drop = findHoveredGroundRune(
@@ -1220,16 +1310,20 @@ async function bootstrap(): Promise<void> {
 
   renderer.app.ticker.add((ticker) => {
     const deltaSeconds = Math.min(ticker.deltaMS / 1000, 0.25);
-    accumulator += deltaSeconds;
-    while (accumulator >= SIM_DT_SEC) {
-      accumulator -= SIM_DT_SEC;
+    const step = advanceFixedStep(accumulator, deltaSeconds, SIM_DT_SEC);
+    accumulator = step.accumulator;
+    for (let tickIndex = 0; tickIndex < step.ticks; tickIndex += 1) {
       fixedTick();
     }
     renderFrame();
   });
 }
 
-function bindInput(input: InputState, isBlocked: () => boolean): void {
+function bindInput(
+  input: InputState,
+  isBlocked: () => boolean,
+  pointerOverHud: PointerOverHudState,
+): void {
   window.addEventListener('keydown', (event) => {
     if (isBlocked() || event.repeat || isTextInputTarget(event.target)) {
       return;
@@ -1255,6 +1349,7 @@ function bindInput(input: InputState, isBlocked: () => boolean): void {
   window.addEventListener('pointermove', (event) => {
     input.pointerX = event.clientX;
     input.pointerY = event.clientY;
+    pointerOverHud.update(isInteractiveHudTarget(event.target));
   });
   window.addEventListener('pointerdown', (event) => {
     if (isBlocked() || isInteractiveHudTarget(event.target)) return;

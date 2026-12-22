@@ -95,7 +95,7 @@ describe('Tier 1 stat runes', () => {
     expect(player.stats.dashStaminaCost).toBe(BASE_STATS.dashStaminaCost);
     expect(player.stats.dashCooldownSec).toBe(BASE_STATS.dashCooldownSec);
     expect(player.stats.visionMultiplier).toBe(1);
-    expect(world.runePool.availableCount()).toBe(22);
+    expect(world.runePool.availableCount()).toBe(26);
 
     expect(world.grantRune(player.id, 'glass-archmage')).toBe(true);
     expect(player.maxHp).toBe(50);
@@ -105,7 +105,7 @@ describe('Tier 1 stat runes', () => {
     world.returnEquippedRunes(player);
     expect(player.maxHp).toBe(100);
     expect(player.hp).toBe(100);
-    expect(world.runePool.availableCount()).toBe(22);
+    expect(world.runePool.availableCount()).toBe(26);
   });
 });
 
@@ -128,7 +128,7 @@ describe('Tier 1 cast runes', () => {
     const sniperShot = firstProjectile(sniperWorld);
     expect(sniperShot.snapshot.speed).toBeCloseTo(720 * 1.4, 6);
     expect(sniperShot.snapshot.maxRange).toBeCloseTo(700 * 1.4, 5);
-    expect(sniperShot.snapshot.radius).toBeCloseTo(10 * 0.75, 6);
+    expect(sniperShot.snapshot.radius).toBeCloseTo(12 * 0.75, 6);
     expect(sniperShot.snapshot.damage).toBe(18);
 
     const heavyWorld = new World({ seed: 1, mapData: OPEN_MAP });
@@ -139,7 +139,7 @@ describe('Tier 1 cast runes', () => {
     expect(heavyShot.snapshot.speed).toBeCloseTo(720 * 0.75, 6);
     expect(heavyShot.snapshot.damage).toBeCloseTo(18 * 1.2, 6);
     expect(heavyShot.snapshot.knockback).toBeCloseTo(60 * 1.5, 6);
-    expect(heavyShot.snapshot.radius).toBe(10);
+    expect(heavyShot.snapshot.radius).toBe(12);
   });
 
   it('Boomerang + Cinder Bomb returns to its origin, skips outbound detonation, and detonates at origin', () => {
@@ -156,7 +156,8 @@ describe('Tier 1 cast runes', () => {
     expect(world.projectiles.size).toBe(1);
 
     stepMany(world, 60);
-    expect(nearOrigin.hp).toBe(70);
+    // Origin explosion (30) plus both Cinder field ticks (2 x 10).
+    expect(nearOrigin.hp).toBe(50);
     expect(beyondRange.hp).toBe(100);
     expect(world.projectiles.size).toBe(0);
   });

@@ -56,7 +56,7 @@ function makeWorld(seed = 1): World {
 describe('FEAT-002 server-authoritative cooldown projection', () => {
   it.each<{ spellId: LmbSpellId; cooldownSec: number }>([
     { spellId: 'arcane-bolt', cooldownSec: 0.35 },
-    { spellId: 'cinder-bomb', cooldownSec: 0.9 },
+    { spellId: 'cinder-bomb', cooldownSec: 1.2 },
   ])(
     'projects LMB cooldown for $spellId',
     ({ spellId, cooldownSec }) => {

@@ -75,6 +75,25 @@ export const RUNES = {
     tier: 1,
     description: 'Zooms out the camera and expands matching server-side vision.',
   },
+  'vitality-stone': {
+    id: 'vitality-stone',
+    name: 'Vitality Stone',
+    tier: 1,
+    description: 'Doubles Max HP.',
+  },
+  'magical-mushrooms': {
+    id: 'magical-mushrooms',
+    name: 'Magical Mushrooms',
+    tier: 1,
+    description:
+      'Increases LMB damage and Max HP by 20% and shortens LMB and RMB cooldowns by 20%.',
+  },
+  'magical-boots': {
+    id: 'magical-boots',
+    name: 'Magical Boots',
+    tier: 1,
+    description: 'Increases movement speed.',
+  },
   'tri-fork': {
     id: 'tri-fork',
     name: 'Tri-Fork',
@@ -122,6 +141,12 @@ export const RUNES = {
     name: 'Overcharge',
     tier: 2,
     description: 'Staying idle from LMB empowers the next LMB cast.',
+  },
+  'maniac-wizard': {
+    id: 'maniac-wizard',
+    name: 'Maniac Wizard',
+    tier: 2,
+    description: 'Halves LMB, RMB, and dash cooldowns.',
   },
   'glass-archmage': {
     id: 'glass-archmage',

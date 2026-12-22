@@ -27,6 +27,8 @@ import { Room, type Client } from 'colyseus';
 import { World } from '../sim/World.js';
 import {
   ArenaState,
+  CinderBlastSchema,
+  CinderFieldSchema,
   DropSchema,
   FuseSchema,
   HookSchema,
@@ -48,9 +50,11 @@ import {
   sanitizeLoadoutPayload,
   sanitizeUsernamePayload,
 } from './messageSanitizer.js';
+import { nextPatchDeadline } from './patchScheduler.js';
 
 const AIM_LIMIT = ARENA_CIRCUMRADIUS * 1.5;
 const SPECTATOR_CAPACITY = 32;
+const STATE_PATCH_INTERVAL_MS = 1000 / STATE_PATCH_HZ;
 
 type RoomPhase = 'waiting' | 'countdown' | 'playing' | 'overtime' | 'ended';
 
@@ -74,8 +78,11 @@ function clampInteger(value: number, min: number, max: number, fallback: number)
  */
 export class ArenaRoom extends Room<{ state: ArenaState }> {
   override maxClients = MAX_PLAYERS + SPECTATOR_CAPACITY;
-  override patchRate = 1000 / STATE_PATCH_HZ;
+  override patchRate = STATE_PATCH_INTERVAL_MS;
 
+  private patchTimer: ReturnType<typeof setTimeout> | null = null;
+  private nextPatchAt = 0;
+  private disposed = false;
   private roomPhase: RoomPhase = 'waiting';
   private world: World | null = null;
   private testMode = false;
@@ -94,6 +101,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private readonly wallSchemas = new Map<number, WallSchema>();
   private readonly dropSchemas = new Map<number, DropSchema>();
   private readonly puddleSchemas = new Map<number, PuddleSchema>();
+  private readonly cinderFieldSchemas = new Map<number, CinderFieldSchema>();
+  private readonly cinderBlastSchemas = new Map<number, CinderBlastSchema>();
   private readonly fuseSchemas = new Map<number, FuseSchema>();
   private readonly hookSchemas = new Map<number, HookSchema>();
   private readonly mobProjectileSchemas = new Map<number, MobProjectileSchema>();
@@ -158,6 +167,46 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.tickRoom(context.dt);
       this.syncState();
     }, SIM_TICK_HZ);
+    this.startPatchScheduler();
+  }
+
+  /**
+   * Colyseus arms patches with a naive `setInterval(broadcastPatch, patchRate)`,
+   * which drifts on coarse-timer hosts (Windows ~15.6 ms turns 50 ms into
+   * ~62.5 ms, i.e. ~16 Hz). Disable the library interval and drive
+   * `broadcastPatch()` from an absolute-deadline timer so the average cadence
+   * stays at STATE_PATCH_HZ. Must run after `setFixedTimestep`: with a
+   * simulation interval already armed, `patchRate = 0` does not make the room
+   * arm its fallback clock-tick interval.
+   */
+  private startPatchScheduler(): void {
+    this.patchRate = 0;
+    this.nextPatchAt = Date.now() + STATE_PATCH_INTERVAL_MS;
+    this.schedulePatch(STATE_PATCH_INTERVAL_MS);
+  }
+
+  private schedulePatch(delayMs: number): void {
+    this.patchTimer = setTimeout(() => {
+      this.patchTimer = null;
+      this.runPatchTimer();
+    }, delayMs);
+  }
+
+  private runPatchTimer(): void {
+    if (this.disposed) {
+      return;
+    }
+    const now = Date.now();
+    if (now < this.nextPatchAt) {
+      // Timers can fire marginally early; wait out the remainder rather than
+      // broadcasting twice in quick succession.
+      this.schedulePatch(this.nextPatchAt - now);
+      return;
+    }
+    this.broadcastPatch();
+    const next = nextPatchDeadline(now, this.nextPatchAt, STATE_PATCH_INTERVAL_MS);
+    this.nextPatchAt = next.nextPatchAt;
+    this.schedulePatch(next.delayMs);
   }
 
   override onJoin(client: Client): void {
@@ -337,6 +386,11 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   override onDispose(): void {
+    this.disposed = true;
+    if (this.patchTimer !== null) {
+      clearTimeout(this.patchTimer);
+      this.patchTimer = null;
+    }
     for (const seat of this.seats.values()) {
       seat.view.dispose();
     }
@@ -352,6 +406,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.wallSchemas.clear();
     this.dropSchemas.clear();
     this.puddleSchemas.clear();
+    this.cinderFieldSchemas.clear();
+    this.cinderBlastSchemas.clear();
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
@@ -679,6 +735,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.wallSchemas.clear();
     this.dropSchemas.clear();
     this.puddleSchemas.clear();
+    this.cinderFieldSchemas.clear();
+    this.cinderBlastSchemas.clear();
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
@@ -688,6 +746,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.walls.clear();
     this.state.drops.clear();
     this.state.puddles.clear();
+    this.state.cinderFields.clear();
+    this.state.cinderBlasts.clear();
     this.state.fuses.clear();
     this.state.hooks.clear();
     this.state.mobProjectiles.clear();
@@ -828,6 +888,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | WallSchema
       | DropSchema
       | PuddleSchema
+      | CinderFieldSchema
+      | CinderBlastSchema
       | FuseSchema
       | HookSchema
       | MobProjectileSchema,
@@ -1080,6 +1142,36 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       },
     );
     this.syncMap(
+      [...world.cinderFields.values()].sort((a, b) => a.id - b.id),
+      (field) => field.id,
+      this.cinderFieldSchemas,
+      this.state.cinderFields,
+      () => new CinderFieldSchema(),
+      (schema, field) => {
+        schema.ownerId = field.ownerId;
+        schema.x = field.x;
+        schema.y = field.y;
+        schema.radius = field.radius;
+        schema.ticksDone = field.ticksDone;
+        schema.maxTicks = field.maxTicks;
+        schema.expiresAt = field.expiresAt;
+      },
+    );
+    this.syncMap(
+      [...world.cinderBlasts.values()].sort((a, b) => a.id - b.id),
+      (blast) => blast.id,
+      this.cinderBlastSchemas,
+      this.state.cinderBlasts,
+      () => new CinderBlastSchema(),
+      (schema, blast) => {
+        schema.x = blast.x;
+        schema.y = blast.y;
+        schema.radius = blast.radius;
+        schema.startedAt = blast.startedAt;
+        schema.expiresAt = blast.expiresAt;
+      },
+    );
+    this.syncMap(
       [...world.fuses.values()].sort((a, b) => a.id - b.id),
       (fuse) => fuse.id,
       this.fuseSchemas,
@@ -1233,6 +1325,22 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
             visionRadius + puddle.radius + 40;
         this.setSchemaVisible(seat.view, schema, visible);
       }
+      for (const [fieldId, schema] of this.cinderFieldSchemas) {
+        const field = world.cinderFields.get(fieldId);
+        const visible =
+          field !== undefined &&
+          Math.hypot(field.x - viewer.x, field.y - viewer.y) <=
+            visionRadius + field.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+      for (const [blastId, schema] of this.cinderBlastSchemas) {
+        const blast = world.cinderBlasts.get(blastId);
+        const visible =
+          blast !== undefined &&
+          Math.hypot(blast.x - viewer.x, blast.y - viewer.y) <=
+            visionRadius + blast.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
       for (const [fuseId, schema] of this.fuseSchemas) {
         const fuse = world.fuses.get(fuseId);
         const target =
@@ -1282,6 +1390,12 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       for (const schema of this.puddleSchemas.values()) {
         this.setSchemaVisible(view, schema, true);
       }
+      for (const schema of this.cinderFieldSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
+      for (const schema of this.cinderBlastSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
       for (const schema of this.fuseSchemas.values()) {
         this.setSchemaVisible(view, schema, true);
       }
@@ -1303,6 +1417,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | WallSchema
       | DropSchema
       | PuddleSchema
+      | CinderFieldSchema
+      | CinderBlastSchema
       | FuseSchema
       | HookSchema
       | MobProjectileSchema,

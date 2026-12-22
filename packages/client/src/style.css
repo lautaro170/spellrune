@@ -85,8 +85,7 @@ body {
   padding: 12px 14px;
   border: 1px solid rgba(83, 214, 255, 0.2);
   border-radius: 12px;
-  background: rgba(8, 15, 28, 0.78);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 15, 28, 0.9);
   pointer-events: auto;
 }
 
@@ -112,8 +111,7 @@ body {
   border: 1px solid rgba(83, 214, 255, 0.35);
   border-radius: 10px;
   color: #cbd5e1;
-  background: rgba(8, 15, 28, 0.82);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 15, 28, 0.92);
   pointer-events: auto;
   user-select: none;
 }
@@ -169,7 +167,7 @@ body {
 
 .rune-box--empty {
   border-color: rgba(148, 163, 184, 0.22);
-  background: rgba(8, 15, 28, 0.55);
+  background: rgba(8, 15, 28, 0.72);
 }
 
 .rune-box--empty .rune-box__glyph,
@@ -214,7 +212,7 @@ body {
 
 .spell-box--empty {
   border-color: rgba(148, 163, 184, 0.22);
-  background: rgba(8, 15, 28, 0.55);
+  background: rgba(8, 15, 28, 0.72);
 }
 
 .spell-box--empty .spell-box__glyph,
@@ -471,8 +469,7 @@ h1 {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(4, 8, 16, 0.78);
-  backdrop-filter: blur(5px);
+  background: rgba(4, 8, 16, 0.88);
   pointer-events: auto;
 }
 
@@ -636,8 +633,7 @@ h1 {
   border: 1px solid rgba(83, 214, 255, 0.25);
   border-radius: 12px;
   color: #cbd5e1;
-  background: rgba(8, 15, 28, 0.82);
-  backdrop-filter: blur(6px);
+  background: rgba(8, 15, 28, 0.92);
   pointer-events: auto;
 }
 

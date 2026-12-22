@@ -11,7 +11,7 @@ export type RuneLocation =
   | { readonly kind: 'ground'; readonly dropId: number };
 
 /**
- * Owns the 22 unique runes for one match. Every transition is explicit so
+ * Owns the 26 unique runes for one match. Every transition is explicit so
  * pool conservation can be tested directly.
  */
 export class RunePool {

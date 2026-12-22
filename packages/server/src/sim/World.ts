@@ -43,7 +43,11 @@ import { explode, tryCastLmb } from '../combat/cast.js';
 import { spawnProjectileSet } from '../combat/cast.js';
 import { stepHooks } from '../combat/hookSystem.js';
 import { stepProjectiles } from '../combat/projectileSystem.js';
-import { runOverloadHooks, runRmbCastHooks } from '../runes/registry.js';
+import {
+  runDamageTriggeredHooks,
+  runOverloadHooks,
+  runRmbCastHooks,
+} from '../runes/registry.js';
 import { RunePool } from '../match/RunePool.js';
 import {
   createPveState,
@@ -59,6 +63,9 @@ import {
 import {
   KNOCKBACK_DURATION_SEC,
   createPlayerSim,
+  type CastSnapshot,
+  type CinderBlastSim,
+  type CinderFieldSim,
   type FuseSim,
   type GroundDropKind,
   type GroundDropSim,
@@ -134,6 +141,8 @@ export class World {
   readonly drops = new Map<number, GroundDropSim>();
   readonly fuses = new Map<number, FuseSim>();
   readonly puddles = new Map<number, PuddleSim>();
+  readonly cinderFields = new Map<number, CinderFieldSim>();
+  readonly cinderBlasts = new Map<number, CinderBlastSim>();
   readonly ghostCasts: ScheduledGhostCast[] = [];
   readonly mobs = new Map<number, MobSim>();
   readonly mobProjectiles = new Map<number, MobProjectileSim>();
@@ -161,6 +170,8 @@ export class World {
   private nextDropId = 1;
   private nextFuseId = 1;
   private nextPuddleId = 1;
+  private nextCinderFieldId = 1;
+  private nextCinderBlastId = 1;
   private nextMobId = 1;
   private nextMobProjectileId = 1;
   private wallsVersion = 0;
@@ -740,6 +751,48 @@ export class World {
     return puddle;
   }
 
+  /**
+   * Records a Cinder Bomb detonation: the transient explosion visual plus the
+   * lingering Hazard field. Centralized so every detonation path (direct hit,
+   * wall expiry, max range, Boomerang return) produces both exactly once.
+   */
+  spawnCinderDetonation(
+    ownerId: number,
+    point: Vec2,
+    snapshot: CastSnapshot,
+  ): CinderFieldSim {
+    const blastId = this.nextCinderBlastId;
+    this.nextCinderBlastId += 1;
+    this.cinderBlasts.set(blastId, {
+      id: blastId,
+      x: point.x,
+      y: point.y,
+      radius: snapshot.expiryAoeRadius,
+      startedAt: this.now,
+      expiresAt: this.now + COMBAT.cinderBlastVisualSec,
+    });
+
+    const fieldId = this.nextCinderFieldId;
+    this.nextCinderFieldId += 1;
+    const field: CinderFieldSim = {
+      id: fieldId,
+      ownerId,
+      x: point.x,
+      y: point.y,
+      radius: snapshot.expiryAoeRadius,
+      damage: roundGameValue(
+        snapshot.expiryAoeDamage / COMBAT.cinderFieldDamageDivisor,
+      ),
+      nextTickAt: this.now + COMBAT.cinderFieldTickIntervalSec,
+      ticksDone: 0,
+      maxTicks: COMBAT.cinderFieldMaxTicks,
+      tickIntervalSec: COMBAT.cinderFieldTickIntervalSec,
+      expiresAt: this.now + COMBAT.cinderFieldDurationSec,
+    };
+    this.cinderFields.set(fieldId, field);
+    return field;
+  }
+
   private processDueGhostCasts(): void {
     if (this.ghostCasts.length === 0) {
       return;
@@ -784,11 +837,14 @@ export class World {
   }
 
   private tickPuddles(): void {
-    if (this.puddles.size === 0) {
+    if (this.puddles.size === 0 && this.cinderFields.size === 0) {
       return;
     }
     const applied = new Set<string>();
     const orderedPuddles = [...this.puddles.values()].sort(
+      (a, b) => a.id - b.id,
+    );
+    const orderedFields = [...this.cinderFields.values()].sort(
       (a, b) => a.id - b.id,
     );
     const orderedPlayers = [...this.players.values()]
@@ -798,6 +854,42 @@ export class World {
       .filter((mob) => mob.alive)
       .sort((a, b) => a.id - b.id);
 
+    const applyHazardTick = (
+      ownerId: number,
+      x: number,
+      y: number,
+      radius: number,
+      damage: number,
+    ): void => {
+      for (const target of orderedPlayers) {
+        if (target.id === ownerId || !target.alive) continue;
+        if (this.isImmune(target)) continue;
+        const distance = Math.hypot(target.x - x, target.y - y);
+        if (distance > radius + target.stats.radius + TIME_EPSILON) {
+          continue;
+        }
+        const stackKey = `${ownerId}:${target.id}`;
+        if (applied.has(stackKey)) {
+          continue;
+        }
+        applied.add(stackKey);
+        this.applyDamage(target.id, damage, ownerId, 'hazard');
+      }
+      for (const mob of orderedMobs) {
+        if (!mob.alive) continue;
+        const distance = Math.hypot(mob.x - x, mob.y - y);
+        if (distance > radius + mob.radius + TIME_EPSILON) {
+          continue;
+        }
+        const stackKey = `${ownerId}:mob:${mob.id}`;
+        if (applied.has(stackKey)) {
+          continue;
+        }
+        applied.add(stackKey);
+        this.applyDamageToMob(mob.id, damage, ownerId, 'hazard');
+      }
+    };
+
     for (const puddle of orderedPuddles) {
       while (
         puddle.ticksDone < puddle.maxTicks &&
@@ -805,42 +897,41 @@ export class World {
       ) {
         puddle.ticksDone += 1;
         puddle.nextTickAt += puddle.tickIntervalSec;
-        for (const target of orderedPlayers) {
-          if (target.id === puddle.ownerId || !target.alive) continue;
-          if (this.isImmune(target)) continue;
-          const distance = Math.hypot(
-            target.x - puddle.x,
-            target.y - puddle.y,
-          );
-          if (distance > puddle.radius + target.stats.radius + TIME_EPSILON) {
-            continue;
-          }
-          const stackKey = `${puddle.ownerId}:${target.id}`;
-          if (applied.has(stackKey)) {
-            continue;
-          }
-          applied.add(stackKey);
-          this.applyDamage(target.id, puddle.damage, puddle.ownerId, 'hazard');
-        }
-        for (const mob of orderedMobs) {
-          if (!mob.alive) continue;
-          const distance = Math.hypot(mob.x - puddle.x, mob.y - puddle.y);
-          if (distance > puddle.radius + mob.radius + TIME_EPSILON) {
-            continue;
-          }
-          const stackKey = `${puddle.ownerId}:mob:${mob.id}`;
-          if (applied.has(stackKey)) {
-            continue;
-          }
-          applied.add(stackKey);
-          this.applyDamageToMob(mob.id, puddle.damage, puddle.ownerId, 'hazard');
-        }
+        applyHazardTick(
+          puddle.ownerId,
+          puddle.x,
+          puddle.y,
+          puddle.radius,
+          puddle.damage,
+        );
+      }
+    }
+
+    for (const field of orderedFields) {
+      while (
+        field.ticksDone < field.maxTicks &&
+        field.nextTickAt <= this.now + TIME_EPSILON
+      ) {
+        field.ticksDone += 1;
+        field.nextTickAt += field.tickIntervalSec;
+        applyHazardTick(
+          field.ownerId,
+          field.x,
+          field.y,
+          field.radius,
+          field.damage,
+        );
       }
     }
 
     for (const [puddleId, puddle] of this.puddles) {
       if (puddle.ticksDone >= puddle.maxTicks) {
         this.puddles.delete(puddleId);
+      }
+    }
+    for (const [fieldId, field] of this.cinderFields) {
+      if (field.ticksDone >= field.maxTicks) {
+        this.cinderFields.delete(fieldId);
       }
     }
   }
@@ -1173,7 +1264,17 @@ export class World {
       target.hp = 0;
       this.killPlayer(target, sourceId);
     }
-    return roundGameValue(before - target.hp);
+    const actualDamage = roundGameValue(before - target.hp);
+    if (
+      actualDamage > 0 &&
+      (kind === 'explosion' || kind === 'hazard') &&
+      sourceId !== undefined &&
+      sourceId >= 0 &&
+      sourceId !== targetId
+    ) {
+      runDamageTriggeredHooks(this, sourceId, actualDamage);
+    }
+    return actualDamage;
   }
 
   applyKnockback(targetId: number, deltaX: number, deltaY: number): void {
@@ -1245,6 +1346,11 @@ export class World {
     }
     if (wallsChanged) {
       this.wallsVersion += 1;
+    }
+    for (const [blastId, blast] of this.cinderBlasts) {
+      if (this.now + TIME_EPSILON >= blast.expiresAt) {
+        this.cinderBlasts.delete(blastId);
+      }
     }
     for (const player of this.players.values()) {
       if (

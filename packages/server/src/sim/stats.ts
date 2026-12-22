@@ -50,6 +50,7 @@ export function recomputeStats(player: PlayerSim): void {
   stats.maxHp = roundGameValue(stats.maxHp);
   stats.maxStamina = roundGameValue(stats.maxStamina);
   stats.staminaRegenPerSec = roundGameValue(stats.staminaRegenPerSec);
+  stats.moveSpeed = roundGameValue(stats.moveSpeed);
   stats.dashDistance = roundGameValue(stats.dashDistance);
   stats.dashCooldownSec = roundGameValue(stats.dashCooldownSec);
   stats.dashStaminaCost = roundGameValue(stats.dashStaminaCost);
@@ -59,6 +60,7 @@ export function recomputeStats(player: PlayerSim): void {
   stats.projectileSizeMultiplier = roundGameValue(
     stats.projectileSizeMultiplier,
   );
+  stats.lmbCooldownMultiplier = roundGameValue(stats.lmbCooldownMultiplier);
   stats.rmbCooldownMultiplier = roundGameValue(stats.rmbCooldownMultiplier);
   stats.visionMultiplier = roundGameValue(stats.visionMultiplier);
 

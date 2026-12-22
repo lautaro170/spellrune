@@ -69,6 +69,14 @@ export const RUNE_TUNING = {
     oocDelayMultiplier: 0.5,
   },
   hawkEye: { visionMultiplier: 1.25 },
+  vitalityStone: { maxHpMultiplier: 2.0 },
+  magicalMushrooms: {
+    lmbDamageMultiplier: 1.2,
+    maxHpMultiplier: 1.2,
+    lmbCooldownMultiplier: 0.8,
+    rmbCooldownMultiplier: 0.8,
+  },
+  magicalBoots: { moveSpeedMultiplier: 1.3 },
   triFork: {
     extraProjectiles: 2,
     damageMultiplier: 0.6,
@@ -100,6 +108,11 @@ export const RUNE_TUNING = {
     idleSec: 1.5,
     damageMultiplier: 1.5,
     sizeMultiplier: 1.5,
+  },
+  maniacWizard: {
+    lmbCooldownMultiplier: 0.5,
+    rmbCooldownMultiplier: 0.5,
+    dashCooldownMultiplier: 0.5,
   },
   glassArchmage: {
     maxHpMultiplier: 0.5,
@@ -229,4 +242,9 @@ export const COMBAT = {
   astralHookGrappleClearance: 28,
   astralHookGrappleSpeed: 800,
   thinWallMaxThickness: 32,
+  cinderFieldDurationSec: 1.0,
+  cinderFieldTickIntervalSec: 0.5,
+  cinderFieldMaxTicks: 2,
+  cinderFieldDamageDivisor: 3,
+  cinderBlastVisualSec: 0.4,
 } as const;

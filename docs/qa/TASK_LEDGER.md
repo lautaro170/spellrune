@@ -18,7 +18,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 
 | ID | Status | Severity | Area | Title | Owner | Evidence / next step |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| BUG-001 | triage | Medium (unverified) | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Needs a precise metric + reproducible baseline measurement before assigning a fix. |
+| BUG-001 | done | Medium | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Covered by BUG-008 (same root causes measured and fixed: patch cadence 16→20 Hz, input→visible p50 63→47 ms, client render/Graphics rework). Closed as duplicate; p95 ~95 ms residual and browser frame-time A/B tracked in BUG-008. |
 | FEAT-001 | done | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Committed `5f7ba42`. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
 | FEAT-002 | done | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Committed `832927b`. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
 | BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
@@ -30,6 +30,12 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-004 | done | Medium | Map geometry / tuning | Make the map 25% smaller | orchestrator | Committed `68db1fd`. Owner ruling recorded (side ×0.75, area ×0.5625; proportional sanctums/pillars; wisp camps on side-midpoint axes at 0.86 inradius); `tests/feat004-map-scale.test.ts` 6 tests + map/bug005 tests 18 passed; full gate 267 tests + smoke/QA PASS; reviewer provisional APPROVE with low cosmetic notes accepted. |
 | BUG-007 | done | Low | Test infrastructure | Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load | orchestrator | Committed `8b94c90`. Explicit 15 s per-test timeout; assertions/workload unchanged; verifier PASS (2 full runs all tests PASS, solo PASS). |
 | FEAT-005 | done | Medium | Deployment scripts / client net URL / docs | Add npm command to deploy the game playable on the local network via the host's local IP | orchestrator | Committed `eae4bbc` (slim: 7 files, +192/−6). Reviewer APPROVE, verifier PASS (live `npm run deploy`: LAN HTTP `/`, `/test`, assets, WS two clients playing 592 ms; EADDRINUSE exits 1; cleanup clean), release gate 35 files/275 tests + lint/typecheck/build + smoke:m4 PASS. |
+| BUG-008 | verified | Medium | Client render perf + netcode presentation | Playtest 1: game feels unresponsive, "like it is at 23 FPS" | orchestrator | Verifier PASS (A client, B server; re-verified after review fixes): 17 independent client-perf + 6 scheduler tests + 65 targeted tests; live 60-cast re-measure: patches/sec 19.93/19.98 (was 16.08/16.16), interval mean 50.2/50.0 ms p50 47.2, input→visible p50 48.0/46.9 ms (was 63.3/63.8), mean 50.2/49.2, p95 ~95 ms (bimodal 20 Hz patch/30 Hz sim beat, worst case unchanged vs baseline), sim 30 Hz. Scope A pooled Graphics, 10 Hz minimap, cached HUD DOM, event-driven hover + cached rect, no backdrop blur; bounded 2-tick/frame catch-up preserves 30 Hz input down to 15 fps; Scope B `patchRate=0` + drift-compensated deadline scheduler. Reviewer follow-ups resolved (bounded catch-up, shared field-lifetime const, RULES Vampiric DT wording). Residual: browser frame-time/manual A/B, p95 ~95 ms. Gate 47 files/407 tests, lint/typecheck/build, smoke:m4 + feat008/feat003 online exit 0. |
+| FEAT-006 | verified | Medium | Rules/tuning data | Playtest 1 spell balance pass: Flame Wave, Star Dust, Cinder Bomb, Arcane Bolt | orchestrator | Verifier PASS: values match rulings (FW 0.20 s/5/368 u, SD 20/shard, CB 1.20 s, AB radius 12), TUNING §4/§11 consistent, assertion updates re-derived only; `tests/feat006-spell-tuning.test.ts` 5 tests + 55 targeted pass. Gate 47 files/407 tests green. |
+| FEAT-007 | verified | Low | Client render | Wave-shaped projectile visuals for Flame Wave and Star Dust | orchestrator | Verifier PASS: 55 targeted tests (incl. 8 independent), eslint/typecheck clean, visual-only diff; residual: manual browser visual check, Star Dust shard silhouette ~1.25× collision radius (cosmetic). Gate 47 files/407 tests green. |
+| FEAT-008 | verified | Medium | Combat/area + schema projection + client render | Cinder Bomb: visible explosion animation + 1 s lingering AoE field at every detonation | orchestrator | Verifier PASS: 18 feat008 tests + 7 independent schema/AOI/client tests + 51 targeted; full suite 47 files/407 tests; lint/typecheck/build pass; live `scripts/qa/feat008-online.mjs` exit 0 (`cinderBlasts` 0.4 s, `cinderFields` 1.0 s/2 ticks, both expire and clear). Rule-drift audit clean (hazard ticks damage through open Counter window; no `step:4` workaround). Reviewer interim: no critical sim/schema defect; follow-ups fixed. Residual: manual browser visual check of ring/flash/field. |
+| BUG-009 | triage | Medium | Simulation/combat hooks | DirectHit hooks not fired for mob hits; Sticky Fuse cannot attach/resolve on mobs | orchestrator | Found in FEAT-008 review (out of scope): `applyProjectileHitToMob` skips `runProjectileHitHooks`; `processFuses` only resolves player targets, contrary to RULES §2.3/§10 (Sticky Fuse targets players or mobs). Needs reproduction + owner confirmation of scope/priority. |
+| FEAT-009 | verified | Medium | Runes/economy + simulation stats | Four new stat runes: Vitality Stone (T1), Magical Mushrooms (T1), Magical Boots (T1), Maniac Wizard (T2) | orchestrator | Verifier PASS: `tests/feat009-new-runes.test.ts` 26 tests + 30 targeted (56 total); rune order/tuning, each effect + reversal, stacking (Maniac×Mercury 0.425, Mushrooms×Sulfur, Vitality×Glass 100 HP HP% preserved), cooldown rounding across all spells, running cooldowns unchanged, Maniac leaves rune ICDs untouched, pool 26/14/9/3 conservation, test-room acceptance; RULES/TUNING match code. Stale counts in `plan.md`/`Description.md` remain (permission-blocked, non-authoritative). Gate 47 files/407 tests green. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -435,3 +441,145 @@ Changing `dashDistance`, `dashDurationSec`, costs, cooldowns, Long/Efficient Das
 **Not in scope**
 
 Changing player, spell, projectile, rune, mob, camera/AOI, or match tuning values; changing the 8–10 seat rules or Sanctum count.
+
+## BUG-008 — Playtest 1: game feels unresponsive, "like it is at 23 FPS"
+
+- **Status:** triage
+- **Severity:** Medium (unverified — needs measurement)
+- **Primary subsystem:** Client render loop (`packages/client/src/main.ts`, `render/scene.ts`, `style.css`) + presentation cadence (`net/state.ts`, `ArenaRoom` patch rate, interpolation delay)
+- **Secondary subsystem:** Server simulation/patch cost, input queueing on slow frames
+- **Reported:** 2026-12-21, user first playtest ("playable but feels and looks a little bit unresponsive, like it is at 23FPS")
+- **Related:** BUG-001 (projectile display feels laggy) — may be the same root cause; close as duplicate if confirmed.
+
+**Expected behavior**
+
+Client render loop should hold smooth frame times on the playtest hardware, and input/cast/remote-motion presentation should feel responsive at the documented cadence (30 Hz sim, 20 Hz patches, 100 ms interpolation, `docs/TUNING.md` §1/§11). No gameplay values or network contract constants change without a measured baseline and owner ruling.
+
+**Measurement plan (before any fix)**
+
+1. Client frame time: sample Pixi ticker `deltaMS` p50/p95 plus per-frame cost of `renderer.update`, `drawMinimap`, `updateSpellBoxes`, ground-tooltip `elementFromPoint`; compare dev server vs `npm run deploy` preview build; note browser, device, DPR, resolution, player count, localhost vs LAN.
+2. Input→visible path: measure client input tick → server process → patch → visible cast; separate local prediction (walk/dash) from authoritative objects (projectiles/extras at 20 Hz + 100 ms interpolation), and compare against BUG-001 metric.
+3. Server cost: profile `World.step` + `syncState` per tick at 2 and 8–10 players; patch byte size/rate.
+4. A/B toggles to isolate the bottleneck: disable `backdrop-filter` blur, throttle/disable minimap, disable per-frame HUD writes, cap DPR/antialias, render pooled sprites instead of per-frame `Graphics.clear()`.
+
+**Baseline captured (2026-12-21, verifier; scripts `scripts/qa/bug008-world-bench.ts`, `bug008-baseline.mjs`, `bug008-client-devtools.md`)**
+
+- `World.step` (real map, PvE active, held LMB, 60 warmup + 600 ticks × 3 seeds): 2 players 0.18 ms mean / 0.56 p95; 8 players 0.57 ms mean / 1.75 p95 / 2.84 p99 / 6.65 max vs 33.33 ms budget. Server simulation CPU is NOT the bottleneck.
+- Live loopback server: sim tick 30.0 Hz, **state patches ~16.1 Hz (p50 interval 62.2–62.3 ms vs configured 50 ms)** in both 2-client test room and 8-client arena (raw WS frame timing); arena patch bytes p50 39 B / p95 109 B; `room.ping` 1 ms.
+- Input→new local projectile visible in received state: p50 63.3 ms (test 2p) / 63.8 ms (arena 8p), p95 65.5 / 67.1, max 93.9 ms. Client then renders ALL projectiles (including own) from `latest.simulationTime − 100 ms` (`state.ts:322`), adding ~100 ms → own cast visible ≈160 ms+ at 1 ms RTT. Extras render at latest snapshot (no interpolation).
+- Client per-frame work (static, browser A/B pending): every rAF clears/redraws all player/projectile/extra `Graphics`, redraws the 180×180 minimap, writes HUD DOM styles/text, calls `elementFromPoint` + `getBoundingClientRect`; `backdrop-filter: blur` on 7 HUD elements over the repainting WebGL canvas; ticker accumulator can batch `fixedTick()` on slow frames (input queue cap 4 merges). Pixi default resolution 1 (DPR likely 1×; confirm in browser).
+- Remaining: run `scripts/qa/bug008-client-devtools.md` on the playtest machine for real frame-time p50/p95 and A/B (blur off, minimap hidden, DPR) — no browser automation in repo; LAN RTT/jitter and server syncState profiling not measured.
+
+**Hypotheses (ranked by code evidence, to confirm with measurement)**
+
+1. Per-frame client render cost: every ticker frame clears and re-tessellates every `Graphics` (players, projectiles, all extras), redraws the minimap 2D canvas, writes HUD DOM styles/text (`style.height`, `textContent`) and calls `document.elementFromPoint`; `backdrop-filter: blur` on HUD cards sits over the continuously repainting WebGL canvas; full-DPR antialiased canvas.
+2. Slow client frames batch inputs: the accumulator loop can call `fixedTick()` multiple times in one slow render frame and exceed the 4-frame queue, merging/dropping input cadence and worsening the feel.
+3. Presentation latency: remote players/projectiles sampled 100 ms in the past from 20 Hz patches; extras (mobs/puddles/walls/drops) jump at latest snapshot; no immediate local cast/explosion feedback, so casts appear after RTT + patch + interpolation.
+4. Server tick/sync cost (less likely at current player counts).
+
+**Acceptance criteria**
+
+- [ ] Reproducible baseline recorded (scenario, commands/script, hardware/browser, numbers, hotspots) before code changes.
+- [ ] Fix targets the measured bottleneck(s) with before/after numbers on the same scenario; no speculative game-rule/tuning changes.
+- [ ] Full tests/lint/typecheck/build + `smoke:m4` pass; online QA if net/schema changes; reviewer for netcode/protocol changes.
+- [ ] BUG-001 disposition recorded (duplicate or separate remaining latency).
+
+**Not in scope**
+
+Changing spell speeds, tick rates, patch rate, or interpolation constant without a baseline and owner ruling; adding gameplay prediction of casts/hits.
+
+## FEAT-006 — Playtest 1 spell balance pass: Flame Wave, Star Dust, Cinder Bomb, Arcane Bolt
+
+- **Status:** needs-decision (owner confirmation of numbers)
+- **Reported:** 2026-12-21 (user playtest). Assumption: "Flametower" = Flame Wave (`flame-wave`).
+- **Spec:** `docs/RULES.md` §2.1/§4.1/§4.2, `docs/TUNING.md` §4; data in `packages/shared/src/spells.ts`.
+
+**Owner rulings (2026-12-21) — final values**
+
+| Spell | Request | Current | New |
+| :--- | :--- | ---: | ---: |
+| Flame Wave | more reload speed | cooldown 0.28 s | **0.20 s** |
+| Flame Wave | a little less stamina | stamina 6 | **5** |
+| Flame Wave | +15% travel distance | maxRange 320 u | **368 u** |
+| Star Dust | must reliably hurt: damage buff | 7 × 6 shards (42 burst) | **20 × 6 shards (120 burst)** |
+| Cinder Bomb | reload debuff (currently most OP) | cooldown 0.90 s | **1.20 s** |
+| Arcane Bolt | slightly bigger bullet | radius 10 u | **12 u** |
+
+Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/shard). Residual balance risk to watch next playtest: a point-blank full-ring hit is 120 > 100 base HP; alternative (forward arc or partial damage shift) offered to owner if it proves oppressive. Pacing rows: Flame Wave sustained stamina 5/0.20 = 25.0/s (< 28 regen); full-range flight 368/800 = 0.46 s; Star Dust burst 120.
+
+**Not in scope:** shape/visual changes (FEAT-007/FEAT-008), Cinder lingering field, other spells' values.
+
+**Acceptance criteria**
+
+- [ ] Confirmed values updated in `spells.ts` + `docs/TUNING.md` §4/§11 (TTK/pacing rows recomputed).
+- [ ] Catalog/combat tests updated and new focused tests for changed values; no test weakening.
+- [ ] Full tests/lint/typecheck/build pass; `smoke:m4` if schema-visible radius changes affect online QA.
+
+## FEAT-007 — Wave-shaped projectile visuals for Flame Wave and Star Dust
+
+- **Status:** needs-decision (confirm visual-only interpretation; confirm Star Dust stays a ring)
+- **Spec:** `packages/client/src/render/scene.ts` currently draws every projectile as a circle (`SPELL_COLORS` only). `RenderProjectile` carries no direction; schema has `vx`/`vy`.
+
+**Owner ruling (2026-12-21):** visual shape only; Star Dust keeps its 6-shard ring formation. Implement crescent/wave visuals oriented along flight direction.
+
+**Requested behavior**
+
+- Flame Wave: wave-like shape instead of a circle, oriented along flight direction.
+- Star Dust: wave-like shots, oriented along flight direction (same crescent/wave visual; ring firing pattern unchanged).
+
+**Proposed implementation**
+
+- Project `angle` (from projectile `vx`/`vy` or movement delta) into `RenderProjectile`; render Flame Wave as a wide crescent/arc and Star Dust shards as small wave/crescent shards rotated along velocity; keep collision as circles per current engine.
+- Pure helper for shape selection/rotation with client tests; visual-only, no server rule change.
+
+**Not in scope:** changing hitboxes/formation/counts; Cinder explosion visuals (FEAT-008); performance rework (BUG-008).
+
+## FEAT-008 — Cinder Bomb: visible explosion animation + 1 s lingering AoE field at max range
+
+- **Status:** needs-decision (owner ruling required)
+- **Spec:** Cinder detonation points: `projectileSystem.ts` (direct hit, wall expiry, max-range), `explode()` in `area.ts`; RULES §2.3 taxonomy (Explosion vs Hazard), §4.1 max-range expiry; TUNING §4.
+- **Reported:** explosion is not visible in playtest; user wants an explosion animation and an AoE area at max range lasting 1 s with the explosion's radius.
+
+**Owner rulings (2026-12-21)**
+
+1. **Trigger point:** the lingering field spawns at **every Cinder detonation**: direct collision with an enemy player/mob, wall collision expiry, max-range end of path, and Boomerang return to origin.
+2. **Explosion animation:** visible expanding ring + flash at every Cinder explosion (direct hit, wall, max range, boomerang return) and the lingering field drawn as a fading burn circle. New synced transient effect (schema array or server message) — needs protocol/schema decision; must respect AOI.
+3. **Lingering field damage (proceeding with proposed default, not overridden by owner):** Hazard-type ground field (not absorbable by Counter, respects protection/invulnerability, owner immune, hits players and mobs, same-owner overlap ticks once per target). Radius = `expiryAoeRadius` (120 u), duration 1.0 s, ticks every 0.5 s, base 10 damage per tick (2 ticks, 20 total). Tick damage scales proportional to the cast's `expiryAoeDamage` (`expiryAoeDamage / 3`, so Heavy Shot/Glass/etc. and Ghost ×0.5 scale consistently), rounded; owner may veto the damage values before commit.
+
+**Acceptance criteria**
+
+- [ ] Owner rulings recorded here and in RULES/TUNING (new hazard-field entry, §4.2).
+- [ ] Failing reproduction tests first (verifier): field only at max-range expiry, correct radius/duration/ticks, owner immunity, protection/Counter/hazard semantics, mob damage, expiry cleanup.
+- [ ] Schema/projection tests for the transient effect + field; `smoke:m4` and online QA updated.
+- [ ] Client renders explosion animation + field; pure helper tests; reviewer approves simulation/schema diff.
+
+**Not in scope:** changing Cinder base damage/radius/cooldown (FEAT-006), other spells' explosions, new runes.
+
+## FEAT-009 — Four new stat runes: Vitality Stone (T1), Magical Mushrooms (T1), Magical Boots (T1), Maniac Wizard (T2)
+
+- **Status:** needs-decision (owner confirmation of scope)
+- **Spec:** `packages/shared/src/types.ts` (`RUNE_IDS`), `runes.ts`, `constants.ts` (`RUNE_TUNING`), `server/src/runes/statEffects.ts`, `sim/stats.ts`, `combat/cast.ts`, RULES §5/§10/§11, TUNING §6/§9, plan.md §2.5; catalog/pool tests.
+
+**Requested runes (proposed IDs, tiers, effects)**
+
+| Name | ID | Tier | Proposed effect |
+| :--- | :--- | :---: | :--- |
+| Vitality Stone | `vitality-stone` | 1 | Max HP ×2.0 |
+| Magical Mushrooms | `magical-mushrooms` | 1 | LMB damage ×1.2, Max HP ×1.2, LMB cooldown ×0.8 ("+20% reload speed") |
+| Magical Boots | `magical-boots` | 1 | Move speed ×1.3 |
+| Maniac Wizard | `maniac-wizard` | 2 | LMB, RMB and dash cooldowns ×0.5 ("all CDs") |
+
+**Owner rulings (2026-12-21)**
+
+1. "Reload speed" (Mushrooms) = **20% faster cooldown on all spells** (LMB + RMB cooldown ×0.8); dash cooldown unchanged.
+2. "All CDs" (Maniac Wizard) = LMB + RMB (incl. Recall/Wall/Hook/Counter) + dash cooldown ×0.5. Excludes rune ICDs (Sticky Fuse, Vampiric Spark) and Overload.
+3. "Damage" = LMB `damage` + `expiryAoeDamage` (`lmbDamageMultiplier`, same as Sulfur), not rune damage.
+4. Pool grows 22 → 26 (T1 14, T2 9, T3 3); RULES §5, TUNING §6/§9, plan.md §2.5/§3 references and catalog tests updated.
+5. Vitality Stone = Max HP ×2.0; Magical Boots = move speed ×1.3 (unchanged from proposal).
+
+**Implementation notes**
+
+- Add `lmbCooldownMultiplier` to `PlayerStats`; apply in `tryCastLmb` (`cooldownSec`, `lmbCooldownSec`) and round in `recomputeStats`; `rmbCooldownMultiplier` and `dashCooldownSec` already exist. Running cooldowns keep their duration (RULES §2.5). HP% preserved on Max HP change (D6). Multipliers compound; e.g. Maniac × Mercury = 0.425 RMB CD.
+- Append new IDs in tier order inside `RUNE_IDS`; rune descriptions/names flow to tooltips and `/test` selects automatically.
+- New tests: stat recompute + stacking, cooldown application, pool 26/tier distribution, test-room validation, catalog counts.
+- Write ownership: `runes.ts`/`types.ts`/`constants.ts`/`statEffects.ts`/`cast.ts`/`stats.ts` + docs; coordinate `TUNING.md`/`RULES.md` edits with FEAT-006.

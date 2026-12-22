@@ -58,7 +58,7 @@ describe('unique rune pool and generated drops', () => {
     }
     expect(drops[3]?.kind).toBe('spark');
     expect(world.runePool.availableOfTier(3)).toHaveLength(0);
-    expect(world.runePool.availableCount()).toBe(19);
+    expect(world.runePool.availableCount()).toBe(23);
   });
 
   it('grants and returns runes through the pool without duplicates', () => {
@@ -66,10 +66,10 @@ describe('unique rune pool and generated drops', () => {
     const player = world.addPlayer('p', { x: 0, y: 0 });
     expect(world.grantRune(player.id, 'long-dash')).toBe(true);
     expect(world.grantRune(player.id, 'long-dash')).toBe(false);
-    expect(world.runePool.availableCount()).toBe(21);
+    expect(world.runePool.availableCount()).toBe(25);
 
     world.removePlayer(player.id);
-    expect(world.runePool.availableCount()).toBe(22);
+    expect(world.runePool.availableCount()).toBe(26);
     expect(world.runePool.locationOf('long-dash')).toEqual({ kind: 'available' });
   });
 });
@@ -116,7 +116,7 @@ describe('death drops', () => {
     if (dropped === null || dropped === undefined) return;
     expect(victim.runes).not.toContain(dropped);
     expect(victim.runes.filter((runeId) => runeId !== null)).toHaveLength(2);
-    expect(world.runePool.availableCount()).toBe(22 - 2 - 1);
+    expect(world.runePool.availableCount()).toBe(26 - 2 - 1);
   });
 
   it('drops a Vitality Spark when the victim has no runes', () => {

@@ -107,10 +107,10 @@ Verbatim from `packages/shared/src/spells.ts` (`LMB_SPELLS`) [CODE]. Knockback i
 
 | Spell | Formation (base count) | Spread (rad) | Damage | Speed (u/s) | Radius (u) | Max range (u) | Cooldown (s) | Stamina | Knockback (u) | Expiry AoE radius / damage | Detonates at max range |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- |
-| `arcane-bolt` Arcane Bolt | fan (1) | 0 | 18 | 720 | 10 | 700 | 0.35 | 8 | 60 | 0 / 0 | no |
-| `cinder-bomb` Cinder Bomb | fan (1) | 0 | 22 | 480 | 14 | 560 | 0.90 | 20 | 90 | 120 / 30 | yes |
-| `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 28 | 320 | 0.28 | 6 | 40 | 0 / 0 | no |
-| `star-dust` Star Dust | ring (6) | 2π | 7 | 620 | 8 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
+| `arcane-bolt` Arcane Bolt | fan (1) | 0 | 18 | 720 | 12 | 700 | 0.35 | 8 | 60 | 0 / 0 | no |
+| `cinder-bomb` Cinder Bomb | fan (1) | 0 | 22 | 480 | 14 | 560 | 1.20 | 20 | 90 | 120 / 30 | yes |
+| `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 28 | 368 | 0.20 | 5 | 40 | 0 / 0 | no |
+| `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 8 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
 
 Common LMB rules and defaults:
 
@@ -121,6 +121,11 @@ Common LMB rules and defaults:
 | `PROJECTILE_PIERCING` | none (extinguish on first enemy player/mob hit) | [PLAN] |
 | `MAX_RANGE_MEASURE` | path length travelled | RULES D9 |
 | `EXPIRY_AOE_KIND` | Explosion | RULES §2.3 |
+| `cinderFieldDurationSec` | 1.0 | [GUESS] RULES §4.2 | Lingering Cinder Hazard field lifetime after every detonation. |
+| `cinderFieldTickIntervalSec` | 0.5 | [GUESS] RULES §4.2 | Field ticks at +0.5 s and +1.0 s from spawn. |
+| `cinderFieldMaxTicks` | 2 | [GUESS] RULES §4.2 | Total field ticks. |
+| `cinderFieldDamageDivisor` | 3 | [GUESS] RULES §4.2 | Tick damage = `roundGameValue(expiryAoeDamage / 3)`: 10 base, 5 Ghost copy, 12 Heavy Shot. |
+| `cinderBlastVisualSec` | 0.4 | [GUESS] FEAT-008 | Synced transient explosion visual lifetime (expanding ring + flash). |
 | `CINDER_DIRECT_PLUS_EXPLOSION` | 22 + 30 on a centred direct hit (52) | derived |
 | `SPELL_SHARED_COOLDOWN_GROUP` | one cooldown per player (single LMB spell) | RULES §2.1 |
 
@@ -167,9 +172,9 @@ Cooldowns are [CODE] (`spells.ts` `RMB_SPELLS` and `constants.ts` `COMBAT`); all
 
 ---
 
-## 6. Rune tuning (22 unique runes)
+## 6. Rune tuning (26 unique runes)
 
-Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]: Tier 1 = 11, Tier 2 = 8, Tier 3 = 3. All numeric parameters below are [GUESS] unless tagged. Rune priority for modifier ordering = declaration order in `RUNE_IDS`.
+Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]: Tier 1 = 14, Tier 2 = 9, Tier 3 = 3. All numeric parameters below are [GUESS] unless tagged. Rune priority for modifier ordering = declaration order in `RUNE_IDS`.
 
 | Rune | Tier | Parameters (baseline) |
 | :--- | :---: | :--- |
@@ -184,6 +189,9 @@ Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]:
 | Heavy Shot | 1 | `projectileSpeedMultiplier = 0.75`; `damageMultiplier = 1.2`; `knockbackMultiplier = 1.5`. |
 | Second Wind | 1 | `staminaRegenDelayMultiplier = 0.5` (0.8 → 0.4 s); `oocDelayMultiplier = 0.5` (6 → 3 s). |
 | Hawk Eye | 1 | `cameraAndVisionMultiplier = 1.25` (camera 2000×1125; AOI radius 1347.35 u). |
+| Vitality Stone | 1 | `maxHpMultiplier = 2.0` (100 → 200 HP); current HP% preserved on equip/remove. |
+| Magical Mushrooms | 1 | `lmbDamageMultiplier = 1.2` (direct + expiry AoE); `maxHpMultiplier = 1.2` (100 → 120 HP); `lmbCooldownMultiplier = 0.8`; `rmbCooldownMultiplier = 0.8` (all spells 20% faster; dash cooldown unchanged). |
+| Magical Boots | 1 | `moveSpeedMultiplier = 1.3` (280 → 364 u/s). |
 | Tri-Fork | 2 | `extraProjectiles = 2`; `damageMultiplier = 0.6` (direct + expiry AoE); `minFanSpreadRadians = 0.35`. |
 | Ghost Shot | 2 | `delaySec = 0.5`; `damageMultiplier = 0.5` (direct + expiry AoE); `isGhost = true`; copies the full final projectile set. |
 | Volatile Overload | 2 | `radius = 160 u`; `damage = 25` (Explosion); projectile redirection: radial outward from caster, speed preserved; trigger: entering Overload; no self-damage. |
@@ -192,6 +200,7 @@ Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]:
 | Arcane Trail | 2 | `dropSpacingUnits = 90 u`; `puddleRadius = 45 u`; `puddleDurationSec = 2.0`; `tickIntervalSec = 0.5`; `tickDamage = 6` (Hazard, fixed); `maxTicksPerPuddle = 4`; `sameOwnerStackPerTick = 1`. |
 | Catalyst Surge | 2 | `staminaRestoreFraction = 0.5` of Max Stamina; `nextLmbDamageMultiplier = 1.3`; `nextLmbSizeMultiplier = 1.2`; consumed by the next executed LMB cast. |
 | Overcharge | 2 | `idleSec = 1.5`; `nextLmbDamageMultiplier = 1.5`; `nextLmbSizeMultiplier = 1.5`; consumed by the next executed LMB cast; idle timer resets on respawn. |
+| Maniac Wizard | 2 | `lmbCooldownMultiplier = 0.5`; `rmbCooldownMultiplier = 0.5`; `dashCooldownMultiplier = 0.5` (2.2 → 1.1 s); excludes rune ICDs (Sticky Fuse, Vampiric Spark) and Overload. |
 | Glass Archmage | 3 | `maxHpMultiplier = 0.5`; `lmbDamageMultiplier = 2.0` (direct + expiry AoE); `lmbSizeMultiplier = 2.0` (hitbox radius only). |
 | Mirror World | 3 | `openFloorSearchRadius = 300 u`; `cursorEpsilonUnits = 4 u`; spawn clamp = final `maxRange`; fallback origin = caster centre; cursor inside epsilon → normal aim direction from caster. |
 | Spell Eater | 3 | Flags only: `spellEater = true` on owner LMB projectiles; `growthPerEat = 0` (none); `wallImmunity = false`; affects hostile player-owned projectile entities (LMB projectiles, Astral Hook in flight); mob attacks unaffected. |
@@ -296,7 +305,7 @@ Archon warning times: first spawn 150 s with warning at 135 s (2:15); after deat
 
 | Key | Baseline | Source | Notes |
 | :--- | ---: | :--- | :--- |
-| Rune pool size | 22 (11 / 8 / 3 by tier) | [CODE] `RUNE_IDS`, `runes.ts` | Unique per match; fresh pool on rematch. |
+| Rune pool size | 26 (14 / 9 / 3 by tier) | [CODE] `RUNE_IDS`, `runes.ts` | Unique per match; fresh pool on rematch. |
 | Rune slots per player | 4 | [PLAN] | Slots 0–3. |
 | **Pickup locks** | **none** | [PLAN] | Free-for-all immediately for every drop; `pickupLockSec = 0`, no killer lock, no spawn lock. |
 | `VITALITY_SPARK.hpFraction` | 0.35 | [CODE] | Clamped to Max HP. |
@@ -346,12 +355,12 @@ Derived from the baseline above; recompute if an input value changes. These are 
 | Side length in reference tiles | 6817.35 / 64 = 106.52 tiles |
 | Arcane Bolt full-range flight | 700 / 720 = 0.97 s |
 | Cinder Bomb full-range flight | 560 / 480 = 1.17 s |
-| Flame Wave full-range flight | 320 / 800 = 0.40 s |
+| Flame Wave full-range flight | 368 / 800 = 0.46 s |
 | Star Dust full-range flight | 300 / 620 = 0.48 s |
-| Sustained LMB stamina draw (all four spells) | Arcane 22.86/s, Cinder 22.22/s, Flame 21.43/s, Star Dust 25.71/s — all below 28/s regen; only bursts cause Overload |
+| Sustained LMB stamina draw (all four spells) | Arcane 22.86/s, Cinder 16.67/s, Flame 25.00/s, Star Dust 25.71/s — all below 28/s regen; only bursts cause Overload |
 | Base HP TTK, Arcane Bolt only (all hits) | 6 hits; 5 × 0.35 = 1.75 s between first and last hit |
-| Base HP TTK, Flame Wave only | 9 hits; 8 × 0.28 = 2.24 s |
-| Burst, Star Dust all 6 shards hit | 42 damage |
+| Base HP TTK, Flame Wave only | 9 hits; 8 × 0.20 = 1.60 s |
+| Burst, Star Dust all 6 shards hit | 120 damage |
 | Burst, Cinder Bomb centred direct hit | 22 + 30 = 52 damage (then 120 u explosion falloff-free radius) |
 | Dash: speed / distance / cooldown / cost | 1833.33 u/s; 220 u; 2.2 s; 25 stamina |
 | Overtime respawn sequence | 8, 13, 18, …, 58, 60 s (per prior own Overtime deaths) |
