@@ -31,7 +31,7 @@ export const RUNES = {
     id: 'vampiric-spark',
     name: 'Vampiric Spark',
     tier: 1,
-    description: 'Damaging an enemy player heals the owner.',
+    description: 'Heals the owner for 10% of all damage dealt.',
   },
   'lucky-charm': {
     id: 'lucky-charm',

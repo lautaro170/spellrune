@@ -654,8 +654,16 @@ describe('FEAT-009 Maniac Wizard does not alter rune ICDs (independent)', () => 
     expect(world.fuses.size).toBe(0);
   });
 
-  it('Vampiric Spark ICD stays 0.5 s with Maniac Wizard equipped', () => {
-    expect(RUNE_TUNING.vampiricSpark.icdSec).toBe(0.5);
+  it('Vampiric Spark has no ICD config or owner.icds entry with Maniac Wizard equipped; two fast hits both heal', () => {
+    expect(RUNE_TUNING.vampiricSpark).toEqual({ healFraction: 0.1 });
+    expect(Object.keys(RUNE_TUNING.vampiricSpark)).toEqual(['healFraction']);
+    expect('icdSec' in RUNE_TUNING.vampiricSpark).toBe(false);
+    expect(
+      (RUNE_TUNING.vampiricSpark as unknown as Record<string, unknown>)[
+        'icdSec'
+      ],
+    ).toBeUndefined();
+
     const world = new World({ seed: 1, mapData: OPEN_MAP });
     const attacker = world.addPlayer('attacker', { x: 0, y: 0 });
     const target = world.addPlayer('target', { x: 150, y: 0 });
@@ -672,13 +680,16 @@ describe('FEAT-009 Maniac Wizard does not alter rune ICDs (independent)', () => 
       guard += 1;
     }
     expect(target.hp).toBe(82);
-    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.2, 5);
-    const sparkReadyAt = attacker.icds.get('vampiric-spark');
-    expect(sparkReadyAt).toBeDefined();
-    expect((sparkReadyAt ?? 0) - world.now).toBeCloseTo(0.5, 6);
+    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.1, 5);
+    expect(attacker.icds.has('vampiric-spark')).toBe(false);
+    const firstHitAt = world.now;
 
-    // Second hit ~0.37 s later: within the 0.5 s ICD, so no second heal.
-    stepMany(world, 6);
+    // Second hit inside the old 0.5 s ICD window heals in full (no ICD).
+    guard = 0;
+    while (world.now < attacker.lmbReadyAt && guard < 20) {
+      world.step(SIM_DT_SEC);
+      guard += 1;
+    }
     world.enqueueInput(attacker.id, pressLmb(1, 1000, 0));
     world.step(SIM_DT_SEC);
     guard = 0;
@@ -686,8 +697,10 @@ describe('FEAT-009 Maniac Wizard does not alter rune ICDs (independent)', () => 
       world.step(SIM_DT_SEC);
       guard += 1;
     }
+    expect(world.now - firstHitAt).toBeLessThan(0.5);
     expect(target.hp).toBe(64);
-    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.2, 5);
+    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.1 * 2, 5);
+    expect(attacker.icds.has('vampiric-spark')).toBe(false);
   });
 });
 

@@ -113,9 +113,9 @@ describe('centralized ICD gate', () => {
   it('rejects triggers before the cooldown expires and accepts after it', () => {
     const world = new World({ seed: 1, mapData: OPEN_MAP });
     const player = world.addPlayer('p', { x: 0, y: 0 });
-    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.0)).toBe(true);
-    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.3)).toBe(false);
-    expect(tryConsumeIcd(player, 'vampiric-spark', 0.5, 1.5)).toBe(true);
+    expect(tryConsumeIcd(player, 'sticky-fuse', 3.0, 1.0)).toBe(true);
+    expect(tryConsumeIcd(player, 'sticky-fuse', 3.0, 3.3)).toBe(false);
+    expect(tryConsumeIcd(player, 'sticky-fuse', 3.0, 4.0)).toBe(true);
   });
 });
 
@@ -260,17 +260,82 @@ describe('Tier 1 cast runes', () => {
     );
   });
 
-  it('Vampiric Spark heals a fraction of actual damage and respects its ICD', () => {
+  it('Vampiric Spark heals 10% of direct-hit damage with no ICD', () => {
     const world = new World({ seed: 1, mapData: OPEN_MAP });
     const attacker = world.addPlayer('attacker', { x: 0, y: 0 });
-    const target = world.addPlayer('target', { x: 200, y: 0 });
+    const target = world.addPlayer('target', { x: 150, y: 0 });
+    world.setLmbSpell(attacker.id, 'flame-wave');
     attacker.hp = 50;
     attacker.lastDamageAt = world.now;
     world.grantRune(attacker.id, 'vampiric-spark');
 
     castLmb(world, attacker.id, 1000, 0);
-    stepMany(world, 20);
-    expect(target.hp).toBe(82);
-    expect(attacker.hp).toBeCloseTo(50 + 18 * 0.2, 5);
+    let guard = 0;
+    while (target.hp === 100 && guard < 30) {
+      world.step(SIM_DT_SEC);
+      guard += 1;
+    }
+    expect(target.hp).toBe(88);
+    expect(attacker.hp).toBeCloseTo(50 + 12 * 0.1, 5);
+    const firstHitAt = world.now;
+
+    // A second hit within the old 0.5 s ICD heals in full.
+    stepMany(world, 4);
+    castLmb(world, attacker.id, 1000, 0, 1);
+    guard = 0;
+    while (target.hp === 88 && guard < 30) {
+      world.step(SIM_DT_SEC);
+      guard += 1;
+    }
+    expect(world.now - firstHitAt).toBeLessThan(0.5);
+    expect(target.hp).toBe(76);
+    expect(attacker.hp).toBeCloseTo(50 + 12 * 0.1 * 2, 5);
+    expect(attacker.icds.has('vampiric-spark')).toBe(false);
+  });
+
+  it('Vampiric Spark heals from explosion/hazard player damage and all mob damage, with guards', () => {
+    const map: MapData = {
+      ...OPEN_MAP,
+      camps: [
+        {
+          id: 'test-camp',
+          center: { x: 600, y: 0 },
+          mobSpawns: [{ x: 600, y: 0 }],
+        },
+      ],
+    };
+    const world = new World({ seed: 1, mapData: map });
+    const wisp = [...world.mobs.values()][0];
+    expect(wisp).toBeDefined();
+    if (wisp === undefined) return;
+    const attacker = world.addPlayer('attacker', { x: 0, y: 0 });
+    const target = world.addPlayer('target', { x: 120, y: 0 });
+    attacker.hp = 50;
+    attacker.lastDamageAt = world.now;
+    world.grantRune(attacker.id, 'vampiric-spark');
+
+    expect(world.applyDamage(target.id, 30, attacker.id, 'explosion')).toBe(30);
+    expect(attacker.hp).toBeCloseTo(53, 5);
+    expect(world.applyDamage(target.id, 10, attacker.id, 'hazard')).toBe(10);
+    expect(attacker.hp).toBeCloseTo(54, 5);
+    expect(world.applyDamageToMob(wisp.id, 0, attacker.id, 'direct')).toBe(0);
+    expect(attacker.hp).toBeCloseTo(54, 5);
+
+    expect(world.applyDamageToMob(wisp.id, 20, attacker.id, 'direct')).toBe(20);
+    expect(attacker.hp).toBeCloseTo(56, 5);
+    expect(world.applyDamageToMob(wisp.id, 10, attacker.id, 'explosion')).toBe(10);
+    expect(attacker.hp).toBeCloseTo(57, 5);
+    expect(world.applyDamageToMob(wisp.id, 10, attacker.id, 'hazard')).toBe(10);
+    expect(attacker.hp).toBeCloseTo(58, 5);
+    expect(attacker.icds.has('vampiric-spark')).toBe(false);
+
+    attacker.hp = 99.5;
+    expect(world.applyDamageToMob(wisp.id, 10, attacker.id, 'direct')).toBe(10);
+    expect(attacker.hp).toBe(100);
+
+    attacker.hp = 0;
+    attacker.alive = false;
+    expect(world.applyDamageToMob(wisp.id, 10, attacker.id, 'direct')).toBe(10);
+    expect(attacker.hp).toBe(0);
   });
 });

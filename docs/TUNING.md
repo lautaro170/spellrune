@@ -181,7 +181,7 @@ Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]:
 | Boomerang Arc | 1 | `returnSpeedMultiplier = 1.0` (final projectile speed); turnaround at outbound path length = final `maxRange`; return homes on `spatialOrigin`; no bounces during return. |
 | Ricochet | 1 | `maxBounces = 2`; `bounceDamageBonusPerBounce = 0.20` (additive on projectile `damage` only: 1.20×, 1.40×). |
 | Phase Stride | 1 | `thinWallMaxThickness = 32 u` (plus any Runic Wall); no dash distance change. |
-| Vampiric Spark | 1 | `healFraction = 0.20` of actual damage to enemy players; `icdSec = 0.5` per owner. |
+| Vampiric Spark | 1 | `healFraction = 0.10` of actual damage (players and mobs); no ICD. |
 | Lucky Charm | 1 | No numbers. Killer-side selection of victim's highest-tier equipped rune; ties seeded RNG; excludes PvE drops. |
 | Long Dash | 1 | `dashDistanceMultiplier = 1.4` (220 → 308 u); duration unchanged. |
 | Efficient Dash | 1 | `dashStaminaCostMultiplier = 0.5` (25 → 12.5); `dashCooldownMultiplier = 0.5` (2.2 → 1.1 s). |
@@ -200,7 +200,7 @@ Tier and existence come from `packages/shared/src/runes.ts` / `RUNE_IDS` [CODE]:
 | Arcane Trail | 2 | `dropSpacingUnits = 90 u`; `puddleRadius = 45 u`; `puddleDurationSec = 2.0`; `tickIntervalSec = 0.5`; `tickDamage = 6` (Hazard, fixed); `maxTicksPerPuddle = 4`; `sameOwnerStackPerTick = 1`. |
 | Catalyst Surge | 2 | `staminaRestoreFraction = 0.5` of Max Stamina; `nextLmbDamageMultiplier = 1.3`; `nextLmbSizeMultiplier = 1.2`; consumed by the next executed LMB cast. |
 | Overcharge | 2 | `idleSec = 1.5`; `nextLmbDamageMultiplier = 1.5`; `nextLmbSizeMultiplier = 1.5`; consumed by the next executed LMB cast; idle timer resets on respawn. |
-| Maniac Wizard | 2 | `lmbCooldownMultiplier = 0.5`; `rmbCooldownMultiplier = 0.5`; `dashCooldownMultiplier = 0.5` (2.2 → 1.1 s); excludes rune ICDs (Sticky Fuse, Vampiric Spark) and Overload. |
+| Maniac Wizard | 2 | `lmbCooldownMultiplier = 0.5`; `rmbCooldownMultiplier = 0.5`; `dashCooldownMultiplier = 0.5` (2.2 → 1.1 s); excludes rune ICDs (Sticky Fuse only; Vampiric Spark has no ICD) and Overload. |
 | Glass Archmage | 3 | `maxHpMultiplier = 0.5`; `lmbDamageMultiplier = 2.0` (direct + expiry AoE); `lmbSizeMultiplier = 2.0` (hitbox radius only). |
 | Mirror World | 3 | `openFloorSearchRadius = 300 u`; `cursorEpsilonUnits = 4 u`; spawn clamp = final `maxRange`; fallback origin = caster centre; cursor inside epsilon → normal aim direction from caster. |
 | Spell Eater | 3 | Flags only: `spellEater = true` on owner LMB projectiles; `growthPerEat = 0` (none); `wallImmunity = false`; affects hostile player-owned projectile entities (LMB projectiles, Astral Hook in flight); mob attacks unaffected. |

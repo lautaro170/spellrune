@@ -350,16 +350,6 @@ function healFromVampiricSpark(
   if (owner === undefined || !owner.alive) {
     return;
   }
-  if (
-    !tryConsumeIcd(
-      owner,
-      'vampiric-spark',
-      RUNE_TUNING.vampiricSpark.icdSec,
-      world.now,
-    )
-  ) {
-    return;
-  }
   const heal = roundGameValue(
     actualDamage * RUNE_TUNING.vampiricSpark.healFraction,
   );
@@ -381,8 +371,9 @@ export function runProjectileHitHooks(context: ProjectileHitContext): void {
 
 /**
  * DamageTriggered hook (RULES §2.3): Explosion and Hazard actual damage to an
- * enemy player heals the owner when they have Vampiric Spark equipped. Direct
- * hits use the snapshot-scoped path in runProjectileHitHooks instead.
+ * enemy player, and any actual damage to a mob, heals the owner when they
+ * currently have Vampiric Spark equipped. Direct hits on enemy players use the
+ * snapshot-scoped path in runProjectileHitHooks instead. No ICD.
  */
 export function runDamageTriggeredHooks(
   world: World,

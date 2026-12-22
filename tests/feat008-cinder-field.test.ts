@@ -554,11 +554,12 @@ describe('FEAT-008 Cinder field damage, scaling, and hazard semantics', () => {
 
     stepMany(world, 15);
     expect(target.hp).toBe(90);
-    expect(caster.hp).toBeCloseTo(52, 5);
+    // FEAT-010: 10% of the 10 tick damage heals 1 per field tick.
+    expect(caster.hp).toBeCloseTo(51, 5);
 
     stepMany(world, 15);
     expect(target.hp).toBe(80);
-    expect(caster.hp).toBeCloseTo(54, 5);
+    expect(caster.hp).toBeCloseTo(52, 5);
     expect(fieldMap(world).size).toBe(0);
   });
 

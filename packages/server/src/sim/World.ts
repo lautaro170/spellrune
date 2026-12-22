@@ -338,7 +338,11 @@ export class World {
       mob.telegraphKind = null;
       handleMobDeath(this, mob, sourceId);
     }
-    return roundGameValue(before - mob.hp);
+    const actualDamage = roundGameValue(before - mob.hp);
+    if (actualDamage > 0 && sourceId !== undefined && sourceId >= 0) {
+      runDamageTriggeredHooks(this, sourceId, actualDamage);
+    }
+    return actualDamage;
   }
 
   explodeMobAttack(attack: {

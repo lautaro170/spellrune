@@ -48,7 +48,7 @@ export const RUNE_TUNING = {
   boomerangArc: { returnSpeedMultiplier: 1.0 },
   ricochet: { maxBounces: 2, damageBonusPerBounce: 0.2 },
   phaseStride: { thinWallMaxThickness: 32 },
-  vampiricSpark: { healFraction: 0.2, icdSec: 0.5 },
+  vampiricSpark: { healFraction: 0.1 },
   longDash: { dashDistanceMultiplier: 1.4 },
   efficientDash: {
     dashStaminaCostMultiplier: 0.5,

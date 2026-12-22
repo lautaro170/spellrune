@@ -36,6 +36,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-008 | done | Medium | Combat/area + schema projection + client render | Cinder Bomb: visible explosion animation + 1 s lingering AoE field at every detonation | orchestrator | Committed `ec68382`.  Verifier PASS: 18 feat008 tests + 7 independent schema/AOI/client tests + 51 targeted; full suite 47 files/407 tests; lint/typecheck/build pass; live `scripts/qa/feat008-online.mjs` exit 0 (`cinderBlasts` 0.4 s, `cinderFields` 1.0 s/2 ticks, both expire and clear). Rule-drift audit clean (hazard ticks damage through open Counter window; no `step:4` workaround). Reviewer interim: no critical sim/schema defect; follow-ups fixed. Residual: manual browser visual check of ring/flash/field. |
 | BUG-009 | triage | Medium | Simulation/combat hooks | DirectHit hooks not fired for mob hits; Sticky Fuse cannot attach/resolve on mobs | orchestrator | Found in FEAT-008 review (out of scope): `applyProjectileHitToMob` skips `runProjectileHitHooks`; `processFuses` only resolves player targets, contrary to RULES §2.3/§10 (Sticky Fuse targets players or mobs). Needs reproduction + owner confirmation of scope/priority. |
 | FEAT-009 | done | Medium | Runes/economy + simulation stats | Four new stat runes: Vitality Stone (T1), Magical Mushrooms (T1), Magical Boots (T1), Maniac Wizard (T2) | orchestrator | Committed `ec68382`.  Verifier PASS: `tests/feat009-new-runes.test.ts` 26 tests + 30 targeted (56 total); rune order/tuning, each effect + reversal, stacking (Maniac×Mercury 0.425, Mushrooms×Sulfur, Vitality×Glass 100 HP HP% preserved), cooldown rounding across all spells, running cooldowns unchanged, Maniac leaves rune ICDs untouched, pool 26/14/9/3 conservation, test-room acceptance; RULES/TUNING match code. Stale counts in `plan.md`/`Description.md` remain (permission-blocked, non-authoritative). Gate 47 files/407 tests green. |
+| FEAT-010 | verified | Medium | Runes/tuning + simulation combat hooks | Vampiric Spark: remove ICD and heal 10% of all damage dealt | orchestrator | Verifier PASS: 10 independent tests (`tests/feat010-vampiric-spark.test.ts`) + 63 targeted; config `{ healFraction: 0.1 }` no `icdSec`; 10% of actual DH/EX/HZ damage to players and mobs; two hits <0.5 s both heal, no `owner.icds` entry; snapshot direct-hit vs live-equipped explosion/hazard; zero-damage/dead-owner/clamp/rounding guards; Counter blast heal; stale verifier tests updated. Full gate 48 files/418 tests + lint/typecheck/build pass (no schema/net/client change → online smoke not required). |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -583,3 +584,28 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
 - Append new IDs in tier order inside `RUNE_IDS`; rune descriptions/names flow to tooltips and `/test` selects automatically.
 - New tests: stat recompute + stacking, cooldown application, pool 26/tier distribution, test-room validation, catalog counts.
 - Write ownership: `runes.ts`/`types.ts`/`constants.ts`/`statEffects.ts`/`cast.ts`/`stats.ts` + docs; coordinate `TUNING.md`/`RULES.md` edits with FEAT-006.
+
+## FEAT-010 — Vampiric Spark: remove ICD and heal 10% of all damage dealt
+
+- **Status:** ready
+- **Reported:** 2026-12-21 by user: "Modify vampiric spark to not have a cooldown, and instead heal a fixed amount (10%) of all damage made."
+- **Spec:** `docs/RULES.md` §2.3 (DamageTriggered / Vampiric Spark), §10 Vampiric Spark row; `docs/TUNING.md` §6; `packages/shared/src/constants.ts` (`RUNE_TUNING.vampiricSpark`), `packages/shared/src/runes.ts` description; `packages/server/src/runes/registry.ts` (`healFromVampiricSpark`, `runDamageTriggeredHooks`, `runProjectileHitHooks`); `packages/server/src/sim/World.ts` (`applyDamage`, `applyDamageToMob`).
+
+**Ruled behavior**
+
+- `RUNE_TUNING.vampiricSpark = { healFraction: 0.1 }`; remove `icdSec` from the tuning object.
+- Heal the owner for `roundGameValue(actualDamage * 0.1)` of every actual damage event (DirectHit, Explosion, Hazard) caused by the owner; no ICD (`tryConsumeIcd` is no longer used for Vampiric Spark; `owner.icds` should not gain a vampiric-spark entry).
+- Assumption: "all damage made" includes damage to **mobs** as well as enemy players (explosion/hazard mob damage and direct hits on mobs). If the owner meant enemy players only, restrict to player targets.
+- Zero actual damage (Counter absorb, protection, post-Counter invulnerability) → no heal. Heal is clamped to Max HP, is not damage, cannot be absorbed, and is a no-op if the owner is dead (posthumous projectiles/ghosts/hazards still deal damage, no heal).
+- DirectHit on enemy players remains snapshot-gated (`snapshot.vampiricSpark`); Explosion/Hazard and mob damage use the owner's currently equipped Vampiric Spark at damage time (RULES §2.3).
+- Docs/rune description updated: "Heals the owner for 10% of all damage dealt." Maniac Wizard wording no longer lists Vampiric Spark as having an ICD (Sticky Fuse still does).
+
+**Acceptance criteria**
+
+- [ ] No ICD: two damage events within <0.5 s both heal (e.g., two flame-wave hits, puddle ticks 0.5 s apart etc.); no `vampiric-spark` entry written to `owner.icds`.
+- [ ] 10% of actual damage, rounded; clamped to Max HP; zero actual damage → no heal; owner dead → no heal.
+- [ ] Heals from DH, EX, HZ to players and mobs (per assumption).
+- [ ] RULES/TUNING/runes.ts updated; existing tests that encoded 20% + 0.5 s ICD (`runes.test.ts`, `tests/feat008-cinder-field.test.ts`, `tests/feat009-new-runes.test.ts`) updated by their owners; independent verifier test added.
+- [ ] Full gate passes; commit.
+
+**Not in scope:** Other runes' ICDs (Sticky Fuse 3.0 s stays), kill credit, heal cap overflow, event-taxonomy changes.
