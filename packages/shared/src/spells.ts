@@ -88,7 +88,7 @@ export const LMB_SPELLS = {
     maxRange: 300,
     cooldownSec: 0.7,
     staminaCost: 18,
-    knockback: 25,
+    knockback: 70,
     expiryAoeRadius: 0,
     expiryAoeDamage: 0,
     detonatesAtMaxRange: false,

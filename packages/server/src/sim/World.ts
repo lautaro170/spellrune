@@ -77,6 +77,7 @@ import {
   type PuddleSim,
   type RunicWallSim,
   type ScheduledGhostCast,
+  type StompPulseSim,
 } from './entities.js';
 import { SeededRng } from './rng.js';
 import { clamp, recomputeStats, roundGameValue } from './stats.js';
@@ -143,6 +144,7 @@ export class World {
   readonly puddles = new Map<number, PuddleSim>();
   readonly cinderFields = new Map<number, CinderFieldSim>();
   readonly cinderBlasts = new Map<number, CinderBlastSim>();
+  readonly stompPulses = new Map<number, StompPulseSim>();
   readonly ghostCasts: ScheduledGhostCast[] = [];
   readonly mobs = new Map<number, MobSim>();
   readonly mobProjectiles = new Map<number, MobProjectileSim>();
@@ -172,6 +174,7 @@ export class World {
   private nextPuddleId = 1;
   private nextCinderFieldId = 1;
   private nextCinderBlastId = 1;
+  private nextStompPulseId = 1;
   private nextMobId = 1;
   private nextMobProjectileId = 1;
   private wallsVersion = 0;
@@ -797,6 +800,25 @@ export class World {
     return field;
   }
 
+  /**
+   * Records a Star Dust cast shockwave visual. Only the original LMB cast
+   * calls this (scheduled Ghost copies never spawn an extra pulse).
+   */
+  spawnStompPulse(point: Vec2, radius: number): StompPulseSim {
+    const id = this.nextStompPulseId;
+    this.nextStompPulseId += 1;
+    const pulse: StompPulseSim = {
+      id,
+      x: point.x,
+      y: point.y,
+      radius,
+      startedAt: this.now,
+      expiresAt: this.now + COMBAT.stompPulseVisualSec,
+    };
+    this.stompPulses.set(id, pulse);
+    return pulse;
+  }
+
   private processDueGhostCasts(): void {
     if (this.ghostCasts.length === 0) {
       return;
@@ -1354,6 +1376,11 @@ export class World {
     for (const [blastId, blast] of this.cinderBlasts) {
       if (this.now + TIME_EPSILON >= blast.expiresAt) {
         this.cinderBlasts.delete(blastId);
+      }
+    }
+    for (const [pulseId, pulse] of this.stompPulses) {
+      if (this.now + TIME_EPSILON >= pulse.expiresAt) {
+        this.stompPulses.delete(pulseId);
       }
     }
     for (const player of this.players.values()) {

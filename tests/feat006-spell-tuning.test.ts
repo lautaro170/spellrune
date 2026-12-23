@@ -175,7 +175,8 @@ describe('FEAT-006 spell balance pass (independent verification)', () => {
     expect(config.maxRange).toBe(300);
     expect(config.cooldownSec).toBe(0.7);
     expect(config.staminaCost).toBe(18);
-    expect(config.knockback).toBe(25);
+    // Knockback updated by FEAT-014 (playtest 2 stomp feel: 25 -> 70).
+    expect(config.knockback).toBe(70);
     expect(config.damage * config.baseCount).toBe(120);
 
     const { world, player } = castOnce('star-dust');

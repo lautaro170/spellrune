@@ -84,6 +84,15 @@ export interface CinderBlastSim {
   readonly expiresAt: number;
 }
 
+export interface StompPulseSim {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly startedAt: number;
+  readonly expiresAt: number;
+}
+
 export interface ScheduledGhostCast {
   readonly executeAt: number;
   readonly ownerId: number;

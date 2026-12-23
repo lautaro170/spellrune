@@ -31,6 +31,7 @@ import {
   CinderFieldSchema,
   DropSchema,
   FuseSchema,
+  StompPulseSchema,
   HookSchema,
   MobProjectileSchema,
   MobSchema,
@@ -103,6 +104,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private readonly puddleSchemas = new Map<number, PuddleSchema>();
   private readonly cinderFieldSchemas = new Map<number, CinderFieldSchema>();
   private readonly cinderBlastSchemas = new Map<number, CinderBlastSchema>();
+  private readonly stompPulseSchemas = new Map<number, StompPulseSchema>();
   private readonly fuseSchemas = new Map<number, FuseSchema>();
   private readonly hookSchemas = new Map<number, HookSchema>();
   private readonly mobProjectileSchemas = new Map<number, MobProjectileSchema>();
@@ -408,6 +410,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.puddleSchemas.clear();
     this.cinderFieldSchemas.clear();
     this.cinderBlastSchemas.clear();
+    this.stompPulseSchemas.clear();
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
@@ -737,6 +740,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.puddleSchemas.clear();
     this.cinderFieldSchemas.clear();
     this.cinderBlastSchemas.clear();
+    this.stompPulseSchemas.clear();
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
@@ -748,6 +752,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.puddles.clear();
     this.state.cinderFields.clear();
     this.state.cinderBlasts.clear();
+    this.state.stompPulses.clear();
     this.state.fuses.clear();
     this.state.hooks.clear();
     this.state.mobProjectiles.clear();
@@ -890,6 +895,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | PuddleSchema
       | CinderFieldSchema
       | CinderBlastSchema
+      | StompPulseSchema
       | FuseSchema
       | HookSchema
       | MobProjectileSchema,
@@ -1172,6 +1178,20 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       },
     );
     this.syncMap(
+      [...world.stompPulses.values()].sort((a, b) => a.id - b.id),
+      (pulse) => pulse.id,
+      this.stompPulseSchemas,
+      this.state.stompPulses,
+      () => new StompPulseSchema(),
+      (schema, pulse) => {
+        schema.x = pulse.x;
+        schema.y = pulse.y;
+        schema.radius = pulse.radius;
+        schema.startedAt = pulse.startedAt;
+        schema.expiresAt = pulse.expiresAt;
+      },
+    );
+    this.syncMap(
       [...world.fuses.values()].sort((a, b) => a.id - b.id),
       (fuse) => fuse.id,
       this.fuseSchemas,
@@ -1341,6 +1361,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
             visionRadius + blast.radius + 40;
         this.setSchemaVisible(seat.view, schema, visible);
       }
+      for (const [pulseId, schema] of this.stompPulseSchemas) {
+        const pulse = world.stompPulses.get(pulseId);
+        const visible =
+          pulse !== undefined &&
+          Math.hypot(pulse.x - viewer.x, pulse.y - viewer.y) <=
+            visionRadius + pulse.radius + 40;
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
       for (const [fuseId, schema] of this.fuseSchemas) {
         const fuse = world.fuses.get(fuseId);
         const target =
@@ -1396,6 +1424,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       for (const schema of this.cinderBlastSchemas.values()) {
         this.setSchemaVisible(view, schema, true);
       }
+      for (const schema of this.stompPulseSchemas.values()) {
+        this.setSchemaVisible(view, schema, true);
+      }
       for (const schema of this.fuseSchemas.values()) {
         this.setSchemaVisible(view, schema, true);
       }
@@ -1419,6 +1450,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | PuddleSchema
       | CinderFieldSchema
       | CinderBlastSchema
+      | StompPulseSchema
       | FuseSchema
       | HookSchema
       | MobProjectileSchema,

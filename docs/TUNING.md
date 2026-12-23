@@ -110,7 +110,7 @@ Verbatim from `packages/shared/src/spells.ts` (`LMB_SPELLS`) [CODE]. Knockback i
 | `arcane-bolt` Arcane Bolt | fan (1) | 0 | 18 | 720 | 12 | 700 | 0.35 | 8 | 60 | 0 / 0 | no |
 | `cinder-bomb` Cinder Bomb | fan (1) | 0 | 12 | 480 | 14 | 560 | 1.20 | 20 | 90 | 120 / 20 | yes |
 | `flame-wave` Flame Wave | fan (1) | 0 | 12 | 800 | 36.4 | 368 | 0.20 | 5 | 40 | 0 / 0 | no |
-| `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 24 | 300 | 0.70 | 18 | 25 | 0 / 0 | no |
+| `star-dust` Star Dust | ring (6) | 2π | 20 | 620 | 24 | 300 | 0.70 | 18 | 70 | 0 / 0 | no |
 
 Common LMB rules and defaults:
 
@@ -126,6 +126,7 @@ Common LMB rules and defaults:
 | `cinderFieldMaxTicks` | 2 | [GUESS] RULES §4.2 | Total field ticks. |
 | `cinderFieldDamageDivisor` | 2 | [GUESS] RULES §4.2 | Tick damage = `roundGameValue(expiryAoeDamage / 2)`: 10 base, 5 Ghost copy, 12 Heavy Shot. |
 | `cinderBlastVisualSec` | 0.4 | [GUESS] FEAT-008 | Synced transient explosion visual lifetime (expanding ring + flash). |
+| `stompPulseVisualSec` | 0.35 | [GUESS] FEAT-014 | Synced Star Dust cast shockwave visual lifetime (expanding ring + dust puffs + camera shake). Radius = cast `maxRange` (300 base; Sniper's Lens 420). |
 | `CINDER_DIRECT_PLUS_EXPLOSION` | 12 + 20 on a centred direct hit (32) | derived |
 | `SPELL_SHARED_COOLDOWN_GROUP` | one cooldown per player (single LMB spell) | RULES §2.1 |
 

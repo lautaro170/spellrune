@@ -71,7 +71,8 @@ describe('FEAT-012 playtest 2 projectile sizes (independent verification)', () =
     expect(starDust.maxRange).toBe(300);
     expect(starDust.cooldownSec).toBe(0.7);
     expect(starDust.staminaCost).toBe(18);
-    expect(starDust.knockback).toBe(25);
+    // Knockback updated by FEAT-014 (playtest 2 stomp feel: 25 -> 70).
+    expect(starDust.knockback).toBe(70);
     expect(starDust.expiryAoeRadius).toBe(0);
     expect(starDust.expiryAoeDamage).toBe(0);
     expect(starDust.detonatesAtMaxRange).toBe(false);

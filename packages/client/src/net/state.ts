@@ -10,6 +10,7 @@ import type {
   RenderPlayer,
   RenderProjectile,
   RenderPuddle,
+  RenderStompPulse,
   RenderStone,
   RenderWall,
 } from '../render/scene.js';
@@ -118,6 +119,14 @@ export interface ClientCinderBlastState {
   readonly expiresAt: number;
 }
 
+export interface ClientStompPulseState {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  readonly startedAt: number;
+  readonly expiresAt: number;
+}
+
 export interface ClientFuseState {
   readonly targetId: number;
 }
@@ -160,6 +169,7 @@ export interface ClientState {
   readonly puddles: ClientMap<ClientPuddleState>;
   readonly cinderFields: ClientMap<ClientCinderFieldState>;
   readonly cinderBlasts: ClientMap<ClientCinderBlastState>;
+  readonly stompPulses?: ClientMap<ClientStompPulseState>;
   readonly fuses: ClientMap<ClientFuseState>;
   readonly hooks: ClientMap<ClientHookState>;
   readonly mobProjectiles: ClientMap<ClientMobProjectileState>;
@@ -202,6 +212,7 @@ const EMPTY_EXTRAS: RenderExtras = {
   puddles: [],
   cinderFields: [],
   cinderBlasts: [],
+  stompPulses: [],
   stones: [],
   fuses: [],
   hooks: [],
@@ -299,6 +310,16 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       expiresAt: blast.expiresAt,
     });
   });
+  const stompPulses: RenderStompPulse[] = [];
+  state.stompPulses?.forEach((pulse) => {
+    stompPulses.push({
+      x: pulse.x,
+      y: pulse.y,
+      radius: pulse.radius,
+      startedAt: pulse.startedAt,
+      expiresAt: pulse.expiresAt,
+    });
+  });
   const stones: RenderStone[] = [];
   state.stones?.forEach((stone) => {
     stones.push({
@@ -337,6 +358,7 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       puddles,
       cinderFields,
       cinderBlasts,
+      stompPulses,
       stones,
       fuses,
       hooks,

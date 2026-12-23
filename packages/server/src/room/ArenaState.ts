@@ -141,6 +141,18 @@ export const CinderBlastSchema = schema(
 );
 export type CinderBlastSchema = SchemaType<typeof CinderBlastSchema>;
 
+export const StompPulseSchema = schema(
+  {
+    x: t.number().view(),
+    y: t.number().view(),
+    radius: t.number().view(),
+    startedAt: t.number().view(),
+    expiresAt: t.number().view(),
+  },
+  'StompPulseSchema',
+);
+export type StompPulseSchema = SchemaType<typeof StompPulseSchema>;
+
 export const FuseSchema = schema(
   {
     ownerId: t.int32().view(),
@@ -209,6 +221,7 @@ export const ArenaState = schema(
     puddles: t.map(PuddleSchema).view(),
     cinderFields: t.map(CinderFieldSchema).view(),
     cinderBlasts: t.map(CinderBlastSchema).view(),
+    stompPulses: t.map(StompPulseSchema).view(),
     fuses: t.map(FuseSchema).view(),
     hooks: t.map(HookSchema).view(),
     mobProjectiles: t.map(MobProjectileSchema).view(),

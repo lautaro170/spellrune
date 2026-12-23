@@ -8,10 +8,27 @@ import { Application, Container, Graphics } from 'pixi.js';
 import { cameraWorldScale } from './camera.js';
 import { blastVisual, fieldVisual } from './cinderVisuals.js';
 import {
+  FlameEmberCache,
+  flameEmberCacheKey,
+} from './flameEmberCache.js';
+import {
+  flameFlicker,
+  flamePlumeGeometry,
+} from './flameVisuals.js';
+import {
+  inactivePoolKeys,
+  planPooledFrame,
+} from './pooledReuse.js';
+import {
   projectileGeometry,
   projectileRotation,
   type ProjectileGeometry,
 } from './projectileShapes.js';
+import {
+  stompCameraShake,
+  stompDustPuffs,
+  stompPulseVisual,
+} from './stompVisuals.js';
 
 export interface RenderPlayer {
   readonly sessionId: string;
@@ -84,6 +101,16 @@ export interface RenderCinderBlast {
   readonly expiresAt: number;
 }
 
+export interface RenderStompPulse {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+  /** Simulation-time seconds at which the cast pulse started. */
+  readonly startedAt: number;
+  /** Simulation-time seconds at which the cast pulse visual ends. */
+  readonly expiresAt: number;
+}
+
 export interface RenderStone {
   readonly stoneId: string;
   readonly x: number;
@@ -113,6 +140,7 @@ export interface RenderExtras {
   readonly puddles: readonly RenderPuddle[];
   readonly cinderFields: readonly RenderCinderField[];
   readonly cinderBlasts: readonly RenderCinderBlast[];
+  readonly stompPulses: readonly RenderStompPulse[];
   readonly stones: readonly RenderStone[];
   readonly fuses: readonly RenderFuse[];
   readonly hooks: readonly RenderHook[];
@@ -148,7 +176,6 @@ function flattenPoints(points: readonly Vec2[]): number[] {
 
 interface PooledEntry {
   readonly graphics: Graphics;
-  key: string | null;
 }
 
 interface PlayerVisual {
@@ -156,13 +183,30 @@ interface PlayerVisual {
   key: string | null;
 }
 
+interface FlameEmberItem {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+  readonly alpha: number;
+}
+
+interface StompDustItem {
+  readonly x: number;
+  readonly y: number;
+  readonly rotation: number;
+  readonly scale: number;
+  readonly alpha: number;
+}
+
 /**
- * A container of pooled Graphics. Each pooled shape is tessellated once per
- * distinct key; per frame only its transform/visibility is updated.
+ * A container of pooled Graphics keyed by geometry key (not array position).
+ * Each distinct key is tessellated once per simultaneous instance; item
+ * reordering reuses the same keyed Graphics and only updates transforms.
+ * Draw callbacks must derive all geometry from inputs captured by `keyOf`.
  */
 class PooledLayer<T> {
   readonly container = new Container();
-  private readonly entries: PooledEntry[] = [];
+  private readonly pools = new Map<string, PooledEntry[]>();
 
   constructor(parent: Container) {
     parent.addChild(this.container);
@@ -174,35 +218,53 @@ class PooledLayer<T> {
     draw: (graphics: Graphics, item: T) => void,
     place: (graphics: Graphics, item: T) => void,
   ): void {
+    const plan = planPooledFrame(items, keyOf);
+    // Rebuild child order in item order; Graphics remain alive in keyed pools.
+    this.container.removeChildren();
     for (let index = 0; index < items.length; index += 1) {
       const item = items[index];
-      if (item === undefined) continue;
-      let entry = this.entries[index];
+      const slot = plan.slots[index];
+      if (item === undefined || slot === undefined) continue;
+      let pool = this.pools.get(slot.key);
+      if (pool === undefined) {
+        pool = [];
+        this.pools.set(slot.key, pool);
+      }
+      let entry = pool[slot.poolIndex];
       if (entry === undefined) {
         const graphics = new Graphics();
-        entry = { graphics, key: null };
-        this.entries[index] = entry;
-        this.container.addChild(graphics);
+        draw(graphics, item);
+        entry = { graphics };
+        pool[slot.poolIndex] = entry;
       }
-      const key = keyOf(item);
-      if (entry.key !== key) {
-        entry.graphics.clear();
-        draw(entry.graphics, item);
-        entry.key = key;
-      }
+      entry.graphics.visible = true;
       place(entry.graphics, item);
+      this.container.addChild(entry.graphics);
     }
-    for (let index = items.length; index < this.entries.length; index += 1) {
-      const entry = this.entries[index];
-      if (entry !== undefined) {
-        entry.graphics.visible = false;
+    for (const key of inactivePoolKeys(this.pools.keys(), plan.requiredByKey)) {
+      const pool = this.pools.get(key);
+      if (pool === undefined) continue;
+      for (const entry of pool) {
+        entry.graphics.destroy();
+      }
+      this.pools.delete(key);
+    }
+    for (const [key, pool] of this.pools) {
+      const required = plan.requiredByKey.get(key) ?? 0;
+      for (let index = required; index < pool.length; index += 1) {
+        const entry = pool[index];
+        if (entry !== undefined) {
+          entry.graphics.visible = false;
+        }
       }
     }
   }
 
   hideAll(): void {
-    for (const entry of this.entries) {
-      entry.graphics.visible = false;
+    for (const pool of this.pools.values()) {
+      for (const entry of pool) {
+        entry.graphics.visible = false;
+      }
     }
   }
 }
@@ -210,14 +272,19 @@ class PooledLayer<T> {
 export class SceneRenderer {
   private readonly playerVisuals = new Map<string, PlayerVisual>();
   private readonly projectileGeometries = new Map<string, ProjectileGeometry>();
+  private readonly flameEmberCache = new FlameEmberCache();
   private readonly playerLayer = new Container();
   private readonly projectileLayer = new Container();
+  private readonly flameEmberPool = new PooledLayer<FlameEmberItem>(
+    this.projectileLayer,
+  );
   private readonly projectilesPool = new PooledLayer<RenderProjectile>(
     this.projectileLayer,
   );
   private readonly extrasLayer = new Container();
   // Pooled layers are added to extrasLayer in declaration order: puddles,
-  // cinder fields, walls, pickups/entities, then the cinder blast on top.
+  // cinder fields, walls, pickups/entities, then the cinder blast and Star
+  // Dust shockwave/dust on top.
   private readonly puddlePool = new PooledLayer<RenderPuddle>(this.extrasLayer);
   private readonly cinderFieldPool = new PooledLayer<RenderCinderField>(
     this.extrasLayer,
@@ -237,10 +304,18 @@ export class SceneRenderer {
   private readonly cinderBlastRingPool = new PooledLayer<RenderCinderBlast>(
     this.extrasLayer,
   );
+  private readonly stompDustPool = new PooledLayer<StompDustItem>(
+    this.extrasLayer,
+  );
+  private readonly stompRingPool = new PooledLayer<RenderStompPulse>(
+    this.extrasLayer,
+  );
   private readonly world = new Container();
   private readonly map: MapData = STARTER_MAP;
 
   private camera: Vec2 = { x: 0, y: 0 };
+  private shakeX = 0;
+  private shakeY = 0;
   private scale = 1;
   private canvasLeft = 0;
   private canvasTop = 0;
@@ -282,14 +357,23 @@ export class SceneRenderer {
       this.app.screen.height,
       frame.visionMultiplier,
     );
+    // Client-only Star Dust camera shake: a bounded world offset that never
+    // mutates the authoritative frame camera.
+    const shake = stompCameraShake(
+      frame.extras?.stompPulses ?? [],
+      frame.camera,
+      frame.simulationTime,
+    );
+    this.shakeX = shake.x;
+    this.shakeY = shake.y;
     this.world.scale.set(this.scale);
     this.world.position.set(
-      this.app.screen.width / 2 - this.camera.x * this.scale,
-      this.app.screen.height / 2 - this.camera.y * this.scale,
+      this.app.screen.width / 2 - (this.camera.x + this.shakeX) * this.scale,
+      this.app.screen.height / 2 - (this.camera.y + this.shakeY) * this.scale,
     );
 
     this.updatePlayers(frame.players);
-    this.updateProjectiles(frame.projectiles);
+    this.updateProjectiles(frame.projectiles, frame.simulationTime);
     this.drawExtras(frame.extras, frame.players, frame.simulationTime);
   }
 
@@ -310,6 +394,8 @@ export class SceneRenderer {
       this.fusePool.hideAll();
       this.cinderBlastFlashPool.hideAll();
       this.cinderBlastRingPool.hideAll();
+      this.stompDustPool.hideAll();
+      this.stompRingPool.hideAll();
       return;
     }
 
@@ -522,14 +608,87 @@ export class SceneRenderer {
         g.visible = visual.visible;
       },
     );
+
+    const dustItems: StompDustItem[] = [];
+    for (const pulse of extras.stompPulses) {
+      const visual = stompPulseVisual(
+        pulse.startedAt,
+        pulse.expiresAt,
+        simulationTime,
+      );
+      const radius =
+        Number.isFinite(pulse.radius) && pulse.radius > 0 ? pulse.radius : 0;
+      if (!visual.visible || !(radius > 0)) continue;
+      for (const puff of stompDustPuffs(radius)) {
+        const distance = puff.distance * (0.55 + 0.45 * visual.scale);
+        dustItems.push({
+          x: pulse.x + Math.cos(puff.angle) * distance,
+          y: pulse.y + Math.sin(puff.angle) * distance,
+          rotation: puff.angle,
+          scale: puff.scale * (0.7 + 0.5 * visual.progress),
+          alpha: visual.alpha * puff.alpha,
+        });
+      }
+    }
+    this.stompDustPool.sync(
+      dustItems,
+      () => 'stomp-dust',
+      (g) => {
+        // Pre-drawn unit ragged puff; per-frame only transform/alpha change.
+        g.poly([1, 0, 0.55, 0.78, -0.5, 0.72, -1, 0, -0.48, -0.74, 0.52, -0.8])
+          .fill({ color: 0xcbd5e1 });
+      },
+      (g, item) => {
+        g.position.set(item.x, item.y);
+        g.rotation = item.rotation;
+        g.scale.set(item.scale);
+        g.alpha = item.alpha;
+        g.visible = true;
+      },
+    );
+
+    this.stompRingPool.sync(
+      extras.stompPulses,
+      () => 'stomp-ring',
+      (g) => {
+        // Unit ring tessellated once; scaled to the cast max range each frame.
+        g.circle(0, 0, 1)
+          .stroke({ color: 0x67e8f9, width: 0.018 })
+          .circle(0, 0, 0.82)
+          .stroke({ color: 0xe0f2fe, width: 0.008, alpha: 0.85 });
+      },
+      (g, pulse) => {
+        const visual = stompPulseVisual(
+          pulse.startedAt,
+          pulse.expiresAt,
+          simulationTime,
+        );
+        const radius =
+          Number.isFinite(pulse.radius) && pulse.radius > 0 ? pulse.radius : 0;
+        if (!visual.visible || !(radius > 0)) {
+          g.visible = false;
+          return;
+        }
+        g.position.set(pulse.x, pulse.y);
+        g.scale.set(radius * visual.scale);
+        g.alpha = visual.alpha;
+        g.visible = true;
+      },
+    );
   }
 
   screenToWorld(clientX: number, clientY: number): Vec2 {
     const localX = clientX - this.canvasLeft;
     const localY = clientY - this.canvasTop;
     return {
-      x: this.camera.x + (localX - this.app.screen.width / 2) / this.scale,
-      y: this.camera.y + (localY - this.app.screen.height / 2) / this.scale,
+      x:
+        this.camera.x +
+        this.shakeX +
+        (localX - this.app.screen.width / 2) / this.scale,
+      y:
+        this.camera.y +
+        this.shakeY +
+        (localY - this.app.screen.height / 2) / this.scale,
     };
   }
 
@@ -620,11 +779,36 @@ export class SceneRenderer {
     return geometry;
   }
 
-  private updateProjectiles(projectiles: readonly RenderProjectile[]): void {
+  private drawFlamePlume(graphics: Graphics, radius: number): void {
+    const geometry = flamePlumeGeometry(radius);
+    if (!(Number.isFinite(radius) && radius > 0)) {
+      graphics.circle(0, 0, 4).fill({ color: 0xf97316 });
+      return;
+    }
+    graphics
+      .poly(geometry.outerPolygon)
+      .fill({ color: 0xf97316, alpha: 0.82 })
+      .stroke({ color: 0xfdba74, width: 1.5, alpha: 0.6 });
+    graphics.poly(geometry.innerPolygon).fill({ color: 0xfde68a, alpha: 0.95 });
+    graphics.circle(geometry.nozzleX, geometry.nozzleY, geometry.nozzleRadius)
+      .fill({ color: 0xfff7cc, alpha: 0.98 })
+      .stroke({ color: 0xfdba74, width: 1, alpha: 0.75 });
+  }
+
+  private updateProjectiles(
+    projectiles: readonly RenderProjectile[],
+    simulationTime: number,
+  ): void {
+    const embers: FlameEmberItem[] = [];
+    const activeEmberKeys = new Set<string>();
     this.projectilesPool.sync(
       projectiles,
       (projectile) => `${projectile.spellId}:${projectile.radius}`,
       (graphics, projectile) => {
+        if (projectile.spellId === 'flame-wave') {
+          this.drawFlamePlume(graphics, projectile.radius);
+          return;
+        }
         const shape = this.projectileShape(
           projectile.spellId,
           projectile.radius,
@@ -647,9 +831,58 @@ export class SceneRenderer {
           projectile.spellId,
           projectile.radius,
         );
+        if (projectile.spellId === 'flame-wave') {
+          const flicker = flameFlicker(projectile.id, simulationTime);
+          graphics.rotation =
+            projectileRotation(shape.kind, projectile.angle) + flicker.wobble;
+          graphics.position.set(projectile.x, projectile.y);
+          graphics.scale.set(flicker.scale, flicker.scale);
+          graphics.alpha = flicker.alpha;
+          graphics.visible = true;
+
+          const angle = Number.isFinite(projectile.angle)
+            ? projectile.angle
+            : 0;
+          const cos = Math.cos(angle);
+          const sin = Math.sin(angle);
+          activeEmberKeys.add(
+            flameEmberCacheKey(projectile.id, projectile.radius),
+          );
+          const emberSpecs = this.flameEmberCache.get(
+            projectile.id,
+            projectile.radius,
+          );
+          for (const ember of emberSpecs) {
+            embers.push({
+              x: projectile.x + ember.offsetX * cos - ember.offsetY * sin,
+              y: projectile.y + ember.offsetX * sin + ember.offsetY * cos,
+              scale: ember.scale,
+              alpha: ember.alpha * flicker.alpha,
+            });
+          }
+          return;
+        }
         graphics.rotation = projectileRotation(shape.kind, projectile.angle);
         graphics.position.set(projectile.x, projectile.y);
+        graphics.scale.set(1, 1);
+        graphics.alpha = 1;
         graphics.visible = true;
+      },
+    );
+    this.flameEmberCache.retain(activeEmberKeys);
+
+    this.flameEmberPool.sync(
+      embers,
+      () => 'flame-ember',
+      (g) => {
+        // Pre-drawn unit ember; placement/scale/alpha update per frame.
+        g.circle(0, 0, 1).fill({ color: 0xfb923c });
+      },
+      (g, ember) => {
+        g.position.set(ember.x, ember.y);
+        g.scale.set(ember.scale);
+        g.alpha = ember.alpha;
+        g.visible = true;
       },
     );
   }

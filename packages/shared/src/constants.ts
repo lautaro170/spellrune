@@ -247,4 +247,5 @@ export const COMBAT = {
   cinderFieldMaxTicks: 2,
   cinderFieldDamageDivisor: 2,
   cinderBlastVisualSec: 0.4,
+  stompPulseVisualSec: 0.35,
 } as const;

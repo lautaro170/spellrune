@@ -191,6 +191,10 @@ export function tryCastLmb(
   const spawns = directions.map(() => spatialOrigin);
   spawnProjectileSet(world, snapshot, spawns, directions);
 
+  if (snapshot.spellId === 'star-dust') {
+    world.spawnStompPulse(casterPosition, snapshot.maxRange);
+  }
+
   const ghost = blueprint.ghost;
   if (ghost !== null) {
     const ghostSnapshot: CastSnapshot = {
