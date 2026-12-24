@@ -759,6 +759,36 @@ h1 {
   gap: 8px;
 }
 
+.home-screen__mode {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-screen__select {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(83, 214, 255, 0.4);
+  border-radius: 8px;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 15px;
+  background: rgba(15, 23, 42, 0.9);
+  outline: none;
+}
+
+.home-screen__select:focus {
+  border-color: #53d6ff;
+  box-shadow: 0 0 0 2px rgba(83, 214, 255, 0.2);
+}
+
+.home-screen__mode .home-screen__label[hidden],
+.home-screen__select[hidden] {
+  display: none;
+}
+
 .home-screen__code {
   flex: 1 1 auto;
   min-width: 0;

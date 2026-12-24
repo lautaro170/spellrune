@@ -37,6 +37,7 @@ export function snapshotFromBlueprint(
   return {
     spellId: blueprint.spellId,
     ownerId: player.id,
+    ownerTeamId: player.teamId,
     damage: roundGameValue(config.damage * blueprint.damageMultiplier),
     speed: roundGameValue(config.speed * blueprint.speedMultiplier),
     radius: roundGameValue(config.radius * blueprint.sizeMultiplier),

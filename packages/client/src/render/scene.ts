@@ -5,6 +5,7 @@ import {
   type Vec2,
 } from '@spellrune/shared';
 import { Application, Container, Graphics } from 'pixi.js';
+import { teamColor } from '../ui/teams.js';
 import { cameraWorldScale } from './camera.js';
 import { blastVisual, fieldVisual } from './cinderVisuals.js';
 import {
@@ -38,6 +39,8 @@ export interface RenderPlayer {
   readonly maxHp: number;
   readonly alive: boolean;
   readonly local: boolean;
+  /** Team id for squads colouring; 255 or absent renders as FFA. */
+  readonly teamId?: number;
 }
 
 export interface RenderProjectile {
@@ -719,13 +722,22 @@ export class SceneRenderer {
   }
 
   private drawPlayer(graphics: Graphics, player: RenderPlayer): void {
+    const squadColor = teamColor(player.teamId ?? 255);
     graphics
       .circle(0, 0, PLAYER_RADIUS)
       .fill({
-        color: player.local ? 0x53d6ff : 0xf97316,
+        color: squadColor ?? (player.local ? 0x53d6ff : 0xf97316),
         alpha: player.alive ? 1 : 0.25,
       })
       .stroke({ color: 0xe0f2fe, width: 2, alpha: 0.85 });
+    if (squadColor !== null && player.local) {
+      // Distinct ring so the local player stays identifiable among allies.
+      graphics.circle(0, 0, PLAYER_RADIUS + 5).stroke({
+        color: 0xffffff,
+        width: 3,
+        alpha: player.alive ? 0.95 : 0.25,
+      });
+    }
 
     if (player.maxHp > 0) {
       const ratio = Math.max(0, Math.min(1, player.hp / player.maxHp));
@@ -750,7 +762,7 @@ export class SceneRenderer {
         this.playerLayer.addChild(graphics);
       }
 
-      const key = `${player.local ? 1 : 0}:${player.alive ? 1 : 0}:${player.hp}:${player.maxHp}`;
+      const key = `${player.local ? 1 : 0}:${player.alive ? 1 : 0}:${player.hp}:${player.maxHp}:${player.teamId ?? 255}`;
       if (visual.key !== key) {
         visual.graphics.clear();
         this.drawPlayer(visual.graphics, player);

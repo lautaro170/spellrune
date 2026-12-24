@@ -56,17 +56,26 @@ describe('FEAT-016 room options', () => {
     expect(room.onAuth(NO_AUTH_CLIENT, { mode: 'ffa' })).toBe(true);
     expect(room.onAuth(NO_AUTH_CLIENT, undefined)).toBe(true);
     expect(room.onAuth(NO_AUTH_CLIENT, {})).toBe(true);
+    expect(room.onAuth(NO_AUTH_CLIENT, { mode: 'squads', teamCount: 2 })).toBe(
+      true,
+    );
   });
 
-  it('onAuth rejects invalid mode, squads, teamCount, username, and non-object options', () => {
+  it('onAuth rejects invalid mode, teamCount, username, and non-object options', () => {
     expect(authError({ mode: 'x' }).message).toContain('invalid_mode');
-    expect(authError({ mode: 'squads' }).message).toContain(
-      'Squads mode is not available yet',
-    );
     for (const teamCount of [1, 6, 2.5]) {
       expect(authError({ mode: 'ffa', teamCount }).message).toContain(
         'invalid_team_count',
       );
+    }
+    for (const options of [
+      { mode: 'squads' },
+      { mode: 'squads', teamCount: 0 },
+      { mode: 'squads', teamCount: 6 },
+      { mode: 'squads', teamCount: 2.5 },
+      { mode: 'squads', teamCount: '2' },
+    ]) {
+      expect(authError(options).message).toContain('invalid_team_count');
     }
     expect(authError({ mode: 'ffa', username: 42 }).message).toContain(
       'invalid_username',

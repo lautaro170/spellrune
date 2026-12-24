@@ -134,6 +134,7 @@ interface SeatInternals {
   rmbSpellId: string;
   username: string;
   seatKey: string;
+  teamId: number | null;
 }
 
 interface RoomInternals {
@@ -154,6 +155,7 @@ function seatFor(playerId: number): SeatInternals {
     rmbSpellId: 'runic-wall',
     username: '',
     seatKey: `synthetic-${playerId}`,
+    teamId: null,
   };
 }
 

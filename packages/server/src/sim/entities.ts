@@ -24,6 +24,7 @@ export interface RunicWallSim {
 export interface HookSim {
   readonly id: number;
   readonly ownerId: number;
+  readonly ownerTeamId: number | null;
   x: number;
   y: number;
   vx: number;
@@ -42,6 +43,7 @@ export interface RecallAnchor {
 export interface FuseSim {
   readonly id: number;
   readonly ownerId: number;
+  readonly ownerTeamId: number | null;
   readonly targetId: number;
   readonly detonateAt: number;
   readonly radius: number;
@@ -51,6 +53,7 @@ export interface FuseSim {
 export interface PuddleSim {
   readonly id: number;
   readonly ownerId: number;
+  readonly ownerTeamId: number | null;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -64,6 +67,7 @@ export interface PuddleSim {
 export interface CinderFieldSim {
   readonly id: number;
   readonly ownerId: number;
+  readonly ownerTeamId: number | null;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -153,6 +157,8 @@ export interface MobProjectileSim {
 export interface CastSnapshot {
   readonly spellId: LmbSpellId;
   readonly ownerId: number;
+  /** Owner's team captured at cast time (null in FFA); FEAT-017. */
+  readonly ownerTeamId: number | null;
   readonly damage: number;
   readonly speed: number;
   readonly radius: number;
@@ -247,6 +253,8 @@ export interface PlayerSim {
   spawned: boolean;
   username: string;
   overloaded: boolean;
+  /** Squads team index (0..teamCount-1); null in FFA (FEAT-017). */
+  teamId: number | null;
   stats: PlayerStats;
   stones: Set<StoneId>;
   runes: Array<RuneId | null>;
@@ -331,6 +339,7 @@ export function createPlayerSim(
     spawned: true,
     username: '',
     overloaded: false,
+    teamId: null,
     stats,
     stones: new Set<StoneId>(),
     runes: [null, null, null, null],

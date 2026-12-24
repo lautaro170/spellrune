@@ -57,6 +57,8 @@ export interface ClientPlayerState {
   readonly dashRemaining: number;
   readonly dashDirX: number;
   readonly dashDirY: number;
+  // Optional so legacy fixtures still type-check; absent maps to team 255.
+  readonly teamId?: number;
 }
 
 export interface ClientProjectileState {
@@ -155,6 +157,13 @@ export interface ClientSeatState {
   readonly teamId: number;
 }
 
+export interface ClientAllyState {
+  readonly teamId: number;
+  readonly x: number;
+  readonly y: number;
+  readonly alive: boolean;
+}
+
 export interface ClientState {
   readonly tick: number;
   readonly simulationTime: number;
@@ -182,7 +191,11 @@ export interface ClientState {
   // Optional so legacy fixtures still type-check; absent until the lobby
   // schema is synced.
   readonly seats?: ClientMap<ClientSeatState>;
+  // Allies are a server-filtered view of own-team players; optional for legacy
+  // fixtures.
+  readonly allies?: ClientMap<ClientAllyState>;
   readonly mode?: string;
+  readonly teamCount?: number;
   readonly winnerTeamId?: number;
 }
 
@@ -192,6 +205,8 @@ export interface PlayerSample {
   readonly hp: number;
   readonly maxHp: number;
   readonly alive: boolean;
+  /** Absent maps to team 255 (no team), which renders as FFA. */
+  readonly teamId?: number;
 }
 
 export interface ProjectileSample {
@@ -251,6 +266,7 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
       hp: player.hp,
       maxHp: player.maxHp,
       alive: player.alive,
+      teamId: player.teamId ?? 255,
     });
   });
 
@@ -472,6 +488,7 @@ export class InterpolationBuffer {
         maxHp: newerSample.maxHp,
         alive: newerSample.alive,
         local: false,
+        teamId: newerSample.teamId ?? 255,
       });
     }
 

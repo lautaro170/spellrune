@@ -43,6 +43,7 @@ import { explode, tryCastLmb } from '../combat/cast.js';
 import { spawnProjectileSet } from '../combat/cast.js';
 import { stepHooks } from '../combat/hookSystem.js';
 import { stepProjectiles } from '../combat/projectileSystem.js';
+import { isSameTeam } from './teams.js';
 import {
   runDamageTriggeredHooks,
   runOverloadHooks,
@@ -162,7 +163,11 @@ export class World {
   ascension: { readonly holderId: number; readonly endsAt: number } | null =
     null;
   matchEnded = false;
+  /** Set by the room for Squads worlds; FFA worlds keep this false (FEAT-017). */
+  squadsMode = false;
   winnerId: number | null = null;
+  /** Squads winning team id; null in FFA or when no team won (FEAT-017). */
+  winnerTeamId: number | null = null;
   endReason: MatchEndReason | null = null;
 
   private nextPlayerId = 1;
@@ -190,7 +195,12 @@ export class World {
     this.pve = createPveState(this);
   }
 
-  addPlayer(sessionId: string, spawn?: Vec2, unspawned = false): PlayerSim {
+  addPlayer(
+    sessionId: string,
+    spawn?: Vec2,
+    unspawned = false,
+    teamId: number | null = null,
+  ): PlayerSim {
     const id = this.nextPlayerId;
     this.nextPlayerId += 1;
 
@@ -218,6 +228,7 @@ export class World {
         ) ?? desired);
 
     const player = createPlayerSim(id, sessionId, safeSpawn);
+    player.teamId = teamId;
     player.lastProcessedSeq = -1;
     if (unspawned) {
       // Holds a live seat but is not yet active in the arena (RULES §3.5).
@@ -231,8 +242,11 @@ export class World {
   }
 
   /** Adds a seated player who enters `playing` unspawned (RULES §3.5). */
-  addUnspawnedPlayer(sessionId: string): PlayerSim {
-    return this.addPlayer(sessionId, undefined, true);
+  addUnspawnedPlayer(
+    sessionId: string,
+    teamId: number | null = null,
+  ): PlayerSim {
+    return this.addPlayer(sessionId, undefined, true, teamId);
   }
 
   /**
@@ -478,6 +492,7 @@ export class World {
       COMBAT.counterBlastRadius,
       COMBAT.counterBlastDamage,
       COMBAT.counterBlastKnockback,
+      player.teamId,
     );
     return true;
   }
@@ -634,28 +649,62 @@ export class World {
       return;
     }
     if (this.now + TIME_EPSILON >= this.ascension.endsAt) {
-      this.endMatch(holder.id, 'ascension');
+      this.endMatch(holder.id, 'ascension', holder.teamId);
     }
   }
 
-  endMatch(winnerId: number | null, reason: MatchEndReason): void {
+  endMatch(
+    winnerId: number | null,
+    reason: MatchEndReason,
+    winnerTeamId: number | null = null,
+  ): void {
     if (this.matchEnded) {
       return;
     }
     this.matchEnded = true;
     this.winnerId = winnerId;
+    this.winnerTeamId = winnerTeamId;
     this.endReason = reason;
   }
 
   /**
-   * Ends the match if at most one live seat remains. A seat in its reconnect
-   * window still counts as live. Returns true when this call ended the match.
+   * Ends the match once only one live side remains. A seat in its reconnect
+   * window still counts as live. Squads is decided explicitly (`squadsMode`
+   * from the room, or any player carrying a team id) so FFA 'last-connected'
+   * never leaks into a Squads world.
+   * - FFA: at most one live seat remains -> that seat wins as
+   *   'last-connected', or 'no-players' when empty.
+   * - Squads: at most one distinct team with a live seat remains ->
+   *   'last-team' with `winnerTeamId` set (and `winnerId` null), or
+   *   'no-players' when no live team remains. Null-team leftovers are ignored
+   *   while a team is alive and never win.
+   * Returns true when this call ended the match.
    */
   evaluateConnectionEnd(): boolean {
     if (this.matchEnded) {
       return false;
     }
     const live = [...this.players.values()];
+    const squads =
+      this.squadsMode || live.some((player) => player.teamId !== null);
+    if (squads) {
+      const liveTeams = new Set<number>();
+      for (const player of live) {
+        if (player.teamId !== null) {
+          liveTeams.add(player.teamId);
+        }
+      }
+      if (liveTeams.size > 1) {
+        return false;
+      }
+      if (liveTeams.size === 1) {
+        const winningTeam = liveTeams.values().next().value ?? null;
+        this.endMatch(null, 'last-team', winningTeam);
+        return true;
+      }
+      this.endMatch(null, 'no-players');
+      return true;
+    }
     if (live.length <= 1) {
       const winner = live[0]?.id ?? null;
       this.endMatch(winner, winner === null ? 'no-players' : 'last-connected');
@@ -725,12 +774,14 @@ export class World {
     radius: number,
     damage: number,
     delaySec: number,
+    ownerTeamId: number | null = null,
   ): void {
     const id = this.nextFuseId;
     this.nextFuseId += 1;
     this.fuses.set(id, {
       id,
       ownerId,
+      ownerTeamId,
       targetId,
       detonateAt: this.now + delaySec,
       radius,
@@ -738,13 +789,18 @@ export class World {
     });
   }
 
-  spawnPuddle(ownerId: number, position: Vec2): PuddleSim {
+  spawnPuddle(
+    ownerId: number,
+    position: Vec2,
+    ownerTeamId: number | null = null,
+  ): PuddleSim {
     const id = this.nextPuddleId;
     this.nextPuddleId += 1;
     const tuning = RUNE_TUNING.arcaneTrail;
     const puddle: PuddleSim = {
       id,
       ownerId,
+      ownerTeamId,
       x: position.x,
       y: position.y,
       radius: tuning.puddleRadius,
@@ -784,6 +840,7 @@ export class World {
     const field: CinderFieldSim = {
       id: fieldId,
       ownerId,
+      ownerTeamId: snapshot.ownerTeamId,
       x: point.x,
       y: point.y,
       radius: snapshot.expiryAoeRadius,
@@ -849,6 +906,8 @@ export class World {
           { x: target.x, y: target.y },
           fuse.radius,
           fuse.damage,
+          0,
+          fuse.ownerTeamId,
         );
       }
     }
@@ -882,6 +941,7 @@ export class World {
 
     const applyHazardTick = (
       ownerId: number,
+      ownerTeamId: number | null,
       x: number,
       y: number,
       radius: number,
@@ -890,6 +950,7 @@ export class World {
       for (const target of orderedPlayers) {
         if (target.id === ownerId || !target.alive) continue;
         if (this.isImmune(target)) continue;
+        if (isSameTeam(ownerTeamId, target.teamId)) continue;
         const distance = Math.hypot(target.x - x, target.y - y);
         if (distance > radius + target.stats.radius + TIME_EPSILON) {
           continue;
@@ -925,6 +986,7 @@ export class World {
         puddle.nextTickAt += puddle.tickIntervalSec;
         applyHazardTick(
           puddle.ownerId,
+          puddle.ownerTeamId,
           puddle.x,
           puddle.y,
           puddle.radius,
@@ -942,6 +1004,7 @@ export class World {
         field.nextTickAt += field.tickIntervalSec;
         applyHazardTick(
           field.ownerId,
+          field.ownerTeamId,
           field.x,
           field.y,
           field.radius,
@@ -2074,7 +2137,10 @@ export class World {
   } {
     const radius = player.stats.radius;
     const enemies = [...this.players.values()].filter(
-      (candidate) => candidate.alive && candidate.id !== player.id,
+      (candidate) =>
+        candidate.alive &&
+        candidate.id !== player.id &&
+        !isSameTeam(player.teamId, candidate.teamId),
     );
 
     let best: Vec2 | null = null;

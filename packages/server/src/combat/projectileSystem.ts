@@ -18,6 +18,7 @@ import {
 } from '../runes/registry.js';
 import type { ProjectileSim } from '../sim/entities.js';
 import { roundGameValue } from '../sim/stats.js';
+import { isSameTeam } from '../sim/teams.js';
 import type { World } from '../sim/World.js';
 import { explode } from './cast.js';
 
@@ -253,7 +254,8 @@ export function stepProjectiles(world: World): void {
         if (
           target === undefined ||
           !target.alive ||
-          world.isImmune(target)
+          world.isImmune(target) ||
+          isSameTeam(projectile.snapshot.ownerTeamId, target.teamId)
         ) {
           // Stale entity event: the projectile still has its other candidates.
           break;
@@ -283,7 +285,12 @@ function scheduleSpellEaterPairs(
     for (let j = i + 1; j < projectiles.length; j += 1) {
       const b = projectiles[j];
       if (b === undefined || !b.alive) continue;
-      if (a.ownerId === b.ownerId) continue;
+      if (
+        a.ownerId === b.ownerId ||
+        isSameTeam(a.snapshot.ownerTeamId, b.snapshot.ownerTeamId)
+      ) {
+        continue;
+      }
       if (!a.snapshot.spellEater && !b.snapshot.spellEater) continue;
 
       const relativeVelocity = {
@@ -391,7 +398,15 @@ function detonateProjectile(
   if (radius <= 0 || damage <= 0) {
     return;
   }
-  explode(world, projectile.ownerId, point, radius, damage);
+  explode(
+    world,
+    projectile.ownerId,
+    point,
+    radius,
+    damage,
+    0,
+    projectile.snapshot.ownerTeamId,
+  );
   if (projectile.snapshot.spellId === 'cinder-bomb') {
     world.spawnCinderDetonation(projectile.ownerId, point, projectile.snapshot);
   }
@@ -565,7 +580,8 @@ function scheduleSegment(
       if (
         target.id === projectile.ownerId ||
         !target.alive ||
-        world.isImmune(target)
+        world.isImmune(target) ||
+        isSameTeam(projectile.snapshot.ownerTeamId, target.teamId)
       ) {
         continue;
       }

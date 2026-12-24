@@ -11,6 +11,7 @@ import {
   type Vec2,
 } from '@spellrune/shared';
 import type { HookSim } from '../sim/entities.js';
+import { isSameTeam } from '../sim/teams.js';
 import type { World } from '../sim/World.js';
 
 const EPSILON = 1e-9;
@@ -68,6 +69,7 @@ function stepHook(world: World, hook: HookSim, ownerId: number): void {
     if (
       !projectile.alive ||
       projectile.ownerId === ownerId ||
+      isSameTeam(hook.ownerTeamId, projectile.snapshot.ownerTeamId) ||
       !projectile.snapshot.spellEater
     ) {
       continue;
@@ -155,7 +157,8 @@ function stepHook(world: World, hook: HookSim, ownerId: number): void {
     if (
       target.id === ownerId ||
       !target.alive ||
-      world.isImmune(target)
+      world.isImmune(target) ||
+      isSameTeam(hook.ownerTeamId, target.teamId)
     ) {
       continue;
     }

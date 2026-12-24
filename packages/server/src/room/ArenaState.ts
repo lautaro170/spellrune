@@ -37,6 +37,7 @@ export const PlayerSchema = schema(
     dashDirY: t.number().view(),
     lastProcessedSeq: t.int32().view(),
     stonesMask: t.uint8().view(),
+    teamId: t.uint8().view(),
   },
   'PlayerSchema',
 );
@@ -198,6 +199,21 @@ export const StoneSchema = schema(
 export type StoneSchema = SchemaType<typeof StoneSchema>;
 
 /**
+ * Squad ally marker (FEAT-017). Synced to seats on the same team regardless
+ * of AOI; never exposed to enemy teams or FFA seats.
+ */
+export const AllySchema = schema(
+  {
+    teamId: t.uint8().view(),
+    x: t.number().view(),
+    y: t.number().view(),
+    alive: t.boolean().view(),
+  },
+  'AllySchema',
+);
+export type AllySchema = SchemaType<typeof AllySchema>;
+
+/**
  * Lobby seat keyed by client sessionId. `teamId` of 255 means "no team".
  * Always synced so every client can render the lobby roster.
  */
@@ -231,6 +247,7 @@ export const ArenaState = schema(
     winnerTeamId: t.int32(),
     seats: t.map(SeatSchema),
     players: t.map(PlayerSchema).view(),
+    allies: t.map(AllySchema).view(),
     projectiles: t.map(ProjectileSchema).view(),
     mobs: t.map(MobSchema).view(),
     walls: t.map(WallSchema).view(),

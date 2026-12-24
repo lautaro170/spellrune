@@ -32,6 +32,7 @@ import { StateView } from '@colyseus/schema';
 import { Room, ServerError, matchMaker, type Client } from 'colyseus';
 import { World } from '../sim/World.js';
 import {
+  AllySchema,
   ArenaState,
   CinderBlastSchema,
   CinderFieldSchema,
@@ -79,6 +80,8 @@ interface SeatBinding {
    * every client, and sessionIds must stay confined to each client's AOI view.
    */
   seatKey: string;
+  /** Squads team index (0..teamCount-1); null in FFA (FEAT-017). */
+  teamId: number | null;
 }
 
 function clampInteger(value: number, min: number, max: number, fallback: number): number {
@@ -98,14 +101,17 @@ function parseRoomOptions(raw: unknown): { mode: RoomMode; teamCount: number } {
   if (!isValidRoomMode(mode)) {
     throw new ServerError(400, 'invalid_mode');
   }
+  if (options.username !== undefined && typeof options.username !== 'string') {
+    throw new ServerError(400, 'invalid_username');
+  }
   if (mode === 'squads') {
-    throw new ServerError(400, 'Squads mode is not available yet');
+    if (!isValidTeamCount(options.teamCount)) {
+      throw new ServerError(400, 'invalid_team_count');
+    }
+    return { mode: 'squads', teamCount: options.teamCount };
   }
   if (options.teamCount !== undefined && !isValidTeamCount(options.teamCount)) {
     throw new ServerError(400, 'invalid_team_count');
-  }
-  if (options.username !== undefined && typeof options.username !== 'string') {
-    throw new ServerError(400, 'invalid_username');
   }
   return { mode: 'ffa', teamCount: 0 };
 }
@@ -147,6 +153,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private readonly fuseSchemas = new Map<number, FuseSchema>();
   private readonly hookSchemas = new Map<number, HookSchema>();
   private readonly mobProjectileSchemas = new Map<number, MobProjectileSchema>();
+  private readonly allySchemas = new Map<number, AllySchema>();
 
   constructor() {
     super();
@@ -313,6 +320,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
       username,
       seatKey: this.allocateSeatKey(),
+      teamId: this.assignTeam(),
     };
     this.seats.set(client.sessionId, seat);
     this.seatOrder.push(client.sessionId);
@@ -322,7 +330,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       !this.world.matchEnded
     ) {
       // Join-in-progress: new unspawned seat; first-spawn stays button-driven.
-      const player = this.world.addUnspawnedPlayer(client.sessionId);
+      const player = this.world.addUnspawnedPlayer(
+        client.sessionId,
+        seat.teamId,
+      );
       this.world.setLoadout(player.id, seat.lmbSpellId, seat.rmbSpellId);
       this.world.setUsername(player.id, seat.username);
       seat.playerId = player.id;
@@ -350,6 +361,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
       username: '',
       seatKey: this.allocateSeatKey(),
+      teamId: null,
     };
     this.seats.set(client.sessionId, seat);
     this.seatOrder.push(client.sessionId);
@@ -496,6 +508,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
+    this.allySchemas.clear();
     this.world = null;
     this.testDummyId = null;
   }
@@ -733,14 +746,14 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     if (this.roomPhase === 'waiting') {
-      if (this.seats.size >= this.minPlayers) {
+      if (this.meetsStartCondition()) {
         this.startCountdown();
       }
       return;
     }
 
     if (this.roomPhase === 'countdown') {
-      if (this.seats.size < this.minPlayers) {
+      if (!this.meetsStartCondition()) {
         this.roomPhase = 'waiting';
         this.countdownRemaining = 0;
         return;
@@ -791,6 +804,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private startMatch(): void {
     this.world = new World({ seed: randomInt(0, 0xffffffff) });
+    this.world.squadsMode = this.mode === 'squads';
     this.clearEntitySchemas();
     this.state.winnerId = -1;
     this.state.winnerTeamId = -1;
@@ -802,7 +816,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     for (const sessionId of this.seatOrder) {
       const seat = this.seats.get(sessionId);
       if (seat === undefined) continue;
-      const player = this.world.addUnspawnedPlayer(sessionId);
+      const player = this.world.addUnspawnedPlayer(sessionId, seat.teamId);
       this.world.setLoadout(player.id, seat.lmbSpellId, seat.rmbSpellId);
       this.world.setUsername(player.id, seat.username);
       seat.playerId = player.id;
@@ -832,7 +846,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.fuseSchemas.clear();
     this.hookSchemas.clear();
     this.mobProjectileSchemas.clear();
+    this.allySchemas.clear();
     this.state.players.clear();
+    this.state.allies.clear();
     this.state.projectiles.clear();
     this.state.mobs.clear();
     this.state.walls.clear();
@@ -988,7 +1004,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | StompPulseSchema
       | FuseSchema
       | HookSchema
-      | MobProjectileSchema,
+      | MobProjectileSchema
+      | AllySchema,
   ): void {
     for (const seat of this.seats.values()) {
       if (seat.view.has(schema)) {
@@ -1049,6 +1066,59 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     return key;
   }
 
+  /**
+   * Auto-balances a new Squads seat onto the team with the fewest seated
+   * players (reserved dropped seats included); ties go to the lowest index.
+   * FFA seats never belong to a team.
+   */
+  private assignTeam(): number | null {
+    if (this.mode !== 'squads' || this.teamCount < 2) {
+      return null;
+    }
+    const counts = new Array<number>(this.teamCount).fill(0);
+    for (const seat of this.seats.values()) {
+      if (
+        seat.teamId !== null &&
+        seat.teamId >= 0 &&
+        seat.teamId < this.teamCount
+      ) {
+        counts[seat.teamId] = (counts[seat.teamId] ?? 0) + 1;
+      }
+    }
+    let best = 0;
+    for (let team = 1; team < counts.length; team += 1) {
+      if ((counts[team] ?? 0) < (counts[best] ?? 0)) {
+        best = team;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Squads starts once the seats reach `max(minPlayers, teamCount)` and every
+   * team has at least one seat; FFA keeps the plain min-players threshold.
+   */
+  private meetsStartCondition(): boolean {
+    const required = Math.max(this.minPlayers, this.teamCount);
+    if (this.seats.size < required) {
+      return false;
+    }
+    if (this.mode !== 'squads' || this.teamCount < 2) {
+      return true;
+    }
+    const covered = new Set<number>();
+    for (const seat of this.seats.values()) {
+      if (
+        seat.teamId !== null &&
+        seat.teamId >= 0 &&
+        seat.teamId < this.teamCount
+      ) {
+        covered.add(seat.teamId);
+      }
+    }
+    return covered.size >= this.teamCount;
+  }
+
   private syncLobbySeats(): void {
     // ADR-005 §1 / RULES §8.4: the lobby roster is lobby-only.
     if (this.roomPhase === 'playing' || this.roomPhase === 'overtime') {
@@ -1059,13 +1129,19 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     for (const seat of this.seats.values()) {
       active.add(seat.seatKey);
       let entry = this.state.seats.get(seat.seatKey);
+      const teamId = seat.teamId ?? 255;
       if (entry === undefined) {
         entry = new SeatSchema();
-        entry.teamId = 255;
+        entry.teamId = teamId;
         entry.username = seat.username;
         this.state.seats.set(seat.seatKey, entry);
-      } else if (entry.username !== seat.username) {
-        entry.username = seat.username;
+      } else {
+        if (entry.teamId !== teamId) {
+          entry.teamId = teamId;
+        }
+        if (entry.username !== seat.username) {
+          entry.username = seat.username;
+        }
       }
     }
     for (const key of [...this.state.seats.keys()]) {
@@ -1102,8 +1178,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.countdownSecondsLeft = 0;
     this.state.winnerId =
       world.matchEnded && world.winnerId !== null ? world.winnerId : -1;
-    // FEAT-017 sets the winning team in Squads.
-    this.state.winnerTeamId = -1;
+    this.state.winnerTeamId =
+      world.matchEnded && world.winnerTeamId !== null ? world.winnerTeamId : -1;
     this.state.endReason = world.endReason ?? '';
     this.state.ascensionHolderId = world.ascension?.holderId ?? -1;
     this.state.ascensionEndsAt = world.ascension?.endsAt ?? 0;
@@ -1157,6 +1233,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         }
       });
       schema.stonesMask = mask;
+      schema.teamId = player.teamId ?? 255;
     }
     for (const playerId of this.playerSchemas.keys()) {
       if (!activePlayerIds.has(playerId)) {
@@ -1168,6 +1245,20 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         this.playerSchemas.delete(playerId);
       }
     }
+    // FEAT-017: team-visible ally markers exist only for Squads players.
+    this.syncMap(
+      orderedPlayers.filter((player) => player.teamId !== null),
+      (player) => player.id,
+      this.allySchemas,
+      this.state.allies,
+      () => new AllySchema(),
+      (schema, player) => {
+        schema.teamId = player.teamId ?? 255;
+        schema.x = player.x;
+        schema.y = player.y;
+        schema.alive = player.alive;
+      },
+    );
 
     const orderedProjectiles = [...world.projectiles.values()].sort(
       (a, b) => a.id - b.id,
@@ -1414,6 +1505,17 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
         this.setSchemaVisible(seat.view, schema, visible);
       }
 
+      for (const [playerId, schema] of this.allySchemas) {
+        const allyPlayer = world.players.get(playerId);
+        // Unspawned teammates stay hidden until first spawn; own entry remains.
+        const visible =
+          allyPlayer !== undefined &&
+          seat.teamId !== null &&
+          allyPlayer.teamId === seat.teamId &&
+          (allyPlayer.spawned || playerId === seat.playerId);
+        this.setSchemaVisible(seat.view, schema, visible);
+      }
+
       for (const [projectileId, schema] of this.projectileSchemas) {
         const projectile = world.projectiles.get(projectileId);
         const visible =
@@ -1522,7 +1624,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       | StompPulseSchema
       | FuseSchema
       | HookSchema
-      | MobProjectileSchema,
+      | MobProjectileSchema
+      | AllySchema,
     visible: boolean,
   ): void {
     if (visible) {

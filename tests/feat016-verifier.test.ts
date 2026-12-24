@@ -50,6 +50,7 @@ interface SeatInternals {
   rmbSpellId: RmbSpellId;
   username: string;
   seatKey: string;
+  teamId: number | null;
 }
 
 interface RoomInternals {
@@ -265,10 +266,16 @@ describe('FEAT-016 verifier: room code and options', () => {
     for (const options of invalidOptions) {
       expect(() => room.onAuth(client, options)).toThrow();
     }
-    // Squads is explicitly not available until FEAT-017.
-    expect(() =>
-      room.onAuth(client, { mode: 'squads', teamCount: 2 }),
-    ).toThrow(/Squads mode is not available yet/);
+    // FEAT-017: Squads requires a valid teamCount.
+    for (const options of [
+      { mode: 'squads' },
+      { mode: 'squads', teamCount: 0 },
+      { mode: 'squads', teamCount: 6 },
+      { mode: 'squads', teamCount: 2.5 },
+    ]) {
+      expect(() => room.onAuth(client, options)).toThrow(/invalid_team_count/);
+    }
+    expect(room.onAuth(client, { mode: 'squads', teamCount: 2 })).toBe(true);
   });
 
   it('onCreate defaults missing mode to ffa and rejects invalid options', async () => {
@@ -286,13 +293,17 @@ describe('FEAT-016 verifier: room code and options', () => {
       [{ mode: 'ffa', teamCount: 9 }, /invalid_team_count/],
       [{ mode: 'ffa', username: 99 }, /invalid_username/],
       ['bad', /invalid_room_options/],
-      [{ mode: 'squads', teamCount: 2 }, /Squads mode is not available yet/],
-      [{ mode: 'squads' }, /Squads mode is not available yet/],
+      [{ mode: 'squads' }, /invalid_team_count/],
+      [{ mode: 'squads', teamCount: 6 }, /invalid_team_count/],
     ];
     for (const [options, pattern] of cases) {
       const room = track(new ArenaRoom());
       await expect(room.onCreate(options)).rejects.toThrow(pattern);
     }
+
+    const squadsRoom = await createRoom({ mode: 'squads', teamCount: 2 });
+    expect(internalsOf(squadsRoom).state.mode).toBe('squads');
+    expect(internalsOf(squadsRoom).state.teamCount).toBe(2);
   });
 });
 
@@ -1276,9 +1287,6 @@ describe('FEAT-016 verifier: client helpers and markup', () => {
     expect(lobbyStatusText('playing', 4, 0)).toBe('');
 
     expect(INVALID_ROOM_CODE_ERROR).toBe('Enter a valid 6-character room code');
-    expect(mapJoinError(new Error('Squads mode is not available yet'))).toBe(
-      'Squads mode is not available yet',
-    );
     expect(mapJoinError(new Error('Room is full'))).toBe('Room is full');
     expect(mapJoinError(new Error('room "ABC234" is locked'))).toBe(
       'Room is full',

@@ -9,6 +9,7 @@ import { explode } from '../combat/area.js';
 import type { CastBlueprint } from '../combat/castBlueprint.js';
 import type { PlayerSim, ProjectileSim } from '../sim/entities.js';
 import { roundGameValue } from '../sim/stats.js';
+import { isSameTeam } from '../sim/teams.js';
 import type { World } from '../sim/World.js';
 
 const EPSILON = 1e-9;
@@ -145,7 +146,11 @@ const RUNE_DEFINITIONS: Partial<Record<RuneId, RuneDefinition>> = {
         (a, b) => a.id - b.id,
       );
       for (const projectile of projectiles) {
-        if (!projectile.alive || projectile.ownerId === player.id) {
+        if (
+          !projectile.alive ||
+          projectile.ownerId === player.id ||
+          isSameTeam(player.teamId, projectile.snapshot.ownerTeamId)
+        ) {
           continue;
         }
         const dx = projectile.x - center.x;
@@ -163,7 +168,7 @@ const RUNE_DEFINITIONS: Partial<Record<RuneId, RuneDefinition>> = {
         projectile.vx = direction.x * speed;
         projectile.vy = direction.y * speed;
       }
-      explode(world, player.id, center, radius, damage);
+      explode(world, player.id, center, radius, damage, 0, player.teamId);
     },
   },
   'magnetic-pull': {
@@ -187,7 +192,8 @@ const RUNE_DEFINITIONS: Partial<Record<RuneId, RuneDefinition>> = {
         if (
           candidate.id === projectile.ownerId ||
           !candidate.alive ||
-          world.isImmune(candidate)
+          world.isImmune(candidate) ||
+          isSameTeam(projectile.snapshot.ownerTeamId, candidate.teamId)
         ) {
           continue;
         }
@@ -241,6 +247,7 @@ const RUNE_DEFINITIONS: Partial<Record<RuneId, RuneDefinition>> = {
         RUNE_TUNING.stickyFuse.explosionRadius,
         RUNE_TUNING.stickyFuse.explosionDamage,
         RUNE_TUNING.stickyFuse.fuseDelaySec,
+        projectile.snapshot.ownerTeamId,
       );
     },
   },
@@ -268,6 +275,7 @@ const RUNE_DEFINITIONS: Partial<Record<RuneId, RuneDefinition>> = {
             x: projectile.x + direction.x * distanceToDrop,
             y: projectile.y + direction.y * distanceToDrop,
           },
+          projectile.snapshot.ownerTeamId,
         );
         budget -= distanceToDrop;
         accumulated = 0;

@@ -319,6 +319,7 @@ export function executeRmbCast(world: World, plan: RmbCastPlan): boolean {
       world.hooks.set(id, {
         id,
         ownerId: player.id,
+        ownerTeamId: player.teamId,
         x: player.x,
         y: player.y,
         vx: plan.direction.x * COMBAT.astralHookSpeed,

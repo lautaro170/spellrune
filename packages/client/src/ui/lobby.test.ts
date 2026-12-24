@@ -2,15 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   INVALID_ROOM_CODE_ERROR,
   formatLobbySeats,
+  formatSquadSeats,
   lobbyStatusText,
   mapJoinError,
 } from './lobby.js';
 
 describe('mapJoinError', () => {
   it('maps known join failures to friendly messages', () => {
-    expect(mapJoinError(new Error('Squads mode is not available yet'))).toBe(
-      'Squads mode is not available yet',
-    );
     expect(mapJoinError(new Error('Room is FULL'))).toBe('Room is full');
     expect(mapJoinError(new Error('room "ABC123" is locked'))).toBe('Room is full');
     expect(mapJoinError(new Error('Room not found'))).toBe('Room not found');
@@ -75,6 +73,34 @@ describe('formatLobbySeats', () => {
       ]),
     ).toEqual(['Ada', 'Player', 'Player']);
     expect(formatLobbySeats([])).toEqual([]);
+  });
+});
+
+describe('formatSquadSeats', () => {
+  it('sorts numeric seat keys and prefixes valid team labels without mutating input', () => {
+    const entries = [
+      { key: '10', username: 'Ten', teamId: 1 },
+      { key: '2', username: 'Ada', teamId: 0 },
+      { key: '1', username: 'One', teamId: 1 },
+    ];
+    expect(formatSquadSeats(entries)).toEqual([
+      'Team B · One',
+      'Team A · Ada',
+      'Team B · Ten',
+    ]);
+    expect(entries.map((entry) => entry.key)).toEqual(['10', '2', '1']);
+  });
+
+  it('falls back to "Player" for blank names and omits prefixes for missing or invalid teams', () => {
+    expect(
+      formatSquadSeats([
+        { key: '3', username: '   ', teamId: 1 },
+        { key: '1', username: '  Ada  ', teamId: 0 },
+        { key: '2', username: 'Bo' },
+        { key: '4', username: 'Cy', teamId: 255 },
+      ]),
+    ).toEqual(['Team A · Ada', 'Bo', 'Team B · Player', 'Cy']);
+    expect(formatSquadSeats([])).toEqual([]);
   });
 });
 

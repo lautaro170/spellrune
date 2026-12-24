@@ -27,6 +27,7 @@ interface SeatInternals {
   dropped: boolean;
   view: StateView;
   seatKey: string;
+  teamId: number | null;
 }
 
 interface RoomInternals {

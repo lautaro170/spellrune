@@ -1,4 +1,5 @@
 import { MAX_PLAYERS } from '@spellrune/shared';
+import { teamLabel } from './teams.js';
 
 export const INVALID_ROOM_CODE_ERROR = 'Enter a valid 6-character room code';
 
@@ -14,9 +15,6 @@ export function mapJoinError(error: unknown): string {
   const message =
     typeof record.message === 'string' ? record.message.toLowerCase() : '';
   const code = record.code;
-  if (message.includes('squads mode')) {
-    return 'Squads mode is not available yet';
-  }
   if (message.includes('full')) {
     return 'Room is full';
   }
@@ -37,6 +35,7 @@ export function mapJoinError(error: unknown): string {
 export interface LobbySeatEntry {
   readonly key: string;
   readonly username: string;
+  readonly teamId?: number;
 }
 
 const NUMERIC_KEY = /^\d+$/;
@@ -56,6 +55,21 @@ export function formatLobbySeats(entries: readonly LobbySeatEntry[]): string[] {
     .map((entry) => {
       const trimmed = entry.username.trim();
       return trimmed === '' ? 'Player' : trimmed;
+    });
+}
+
+/**
+ * Orders seats like formatLobbySeats but prefixes each player with their team
+ * label when the seat carries a valid team id.
+ */
+export function formatSquadSeats(entries: readonly LobbySeatEntry[]): string[] {
+  return [...entries]
+    .sort((a, b) => compareSeatKeys(a.key, b.key))
+    .map((entry) => {
+      const trimmed = entry.username.trim();
+      const name = trimmed === '' ? 'Player' : trimmed;
+      const label = entry.teamId === undefined ? '' : teamLabel(entry.teamId);
+      return label === '' ? name : `${label} · ${name}`;
     });
 }
 

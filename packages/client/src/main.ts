@@ -64,11 +64,13 @@ import {
 import {
   INVALID_ROOM_CODE_ERROR,
   formatLobbySeats,
+  formatSquadSeats,
   lobbyStatusText,
   mapJoinError,
   type LobbySeatEntry,
 } from './ui/lobby.js';
 import { parseClientRoute } from './ui/route.js';
+import { teamColorCss, teamLabel } from './ui/teams.js';
 import {
   applyRuneSelection,
   normalizeRuneSelection,
@@ -162,6 +164,15 @@ interface UiState {
   archonWarning: boolean;
   mode: string;
   seatEntries: LobbySeatEntry[];
+  winnerTeamId: number;
+  teamCount: number;
+  allies: {
+    key: string;
+    teamId: number;
+    x: number;
+    y: number;
+    alive: boolean;
+  }[];
 }
 
 function requireElement<T extends Element>(selector: string): T {
@@ -458,7 +469,9 @@ async function bootstrap(): Promise<void> {
     writeTestRuneSelects(true);
   }
 
+  let localTeamId: number | null = null;
   async function enterRoom(room: Room, testMode: boolean): Promise<void> {
+  localTeamId = null;
   let lastLobbySignature: string | null = null;
   let leaving = false;
   const lmbButtons = new Map<LmbSpellId, HTMLButtonElement>();
@@ -557,6 +570,9 @@ async function bootstrap(): Promise<void> {
     archonWarning: false,
     mode: 'ffa',
     seatEntries: [],
+    winnerTeamId: -1,
+    teamCount: 0,
+    allies: [],
   };
 
   bindInput(input, () => overlayVisible, pointerOverHud);
@@ -891,7 +907,18 @@ async function bootstrap(): Promise<void> {
     } else if (uiState.phase === 'countdown') {
       text = `Match starts in ${Math.max(1, Math.ceil(uiState.countdownSecondsLeft))}s`;
     } else if (uiState.phase === 'ended') {
-      if (uiState.winnerId === -1) {
+      if (uiState.winnerTeamId >= 0) {
+        const name =
+          teamLabel(uiState.winnerTeamId) || `Team ${uiState.winnerTeamId}`;
+        if (localTeamId !== null) {
+          text =
+            localTeamId === uiState.winnerTeamId
+              ? `VICTORY — ${name} wins`
+              : `DEFEAT — ${name} wins`;
+        } else {
+          text = `${name} wins`;
+        }
+      } else if (uiState.winnerId === -1) {
         text = 'DRAW';
       } else if (localKey !== null && Number(localKey) === uiState.winnerId) {
         text = `VICTORY — ${uiState.endReason}`;
@@ -964,10 +991,17 @@ async function bootstrap(): Promise<void> {
     if (!show) return;
     const code = room.roomId;
     if (lobbyRoomCode.textContent !== code) lobbyRoomCode.textContent = code;
-    const modeLabel = uiState.mode === 'squads' ? 'Squads' : 'Free-for-all';
+    const squads = uiState.mode === 'squads';
+    const modeLabel = squads
+      ? uiState.teamCount > 0
+        ? `Squads · ${uiState.teamCount} teams`
+        : 'Squads'
+      : 'Free-for-all';
     const status = `${modeLabel} · ${lobbyStatusText(uiState.phase, uiState.connectedPlayers, uiState.countdownSecondsLeft)}`;
     if (lobbyStatus.textContent !== status) lobbyStatus.textContent = status;
-    const labels = formatLobbySeats(uiState.seatEntries);
+    const labels = squads
+      ? formatSquadSeats(uiState.seatEntries)
+      : formatLobbySeats(uiState.seatEntries);
     const signature = labels.join('\u0000');
     if (signature !== lastLobbySignature) {
       lastLobbySignature = signature;
@@ -1072,16 +1106,38 @@ async function bootstrap(): Promise<void> {
     uiState.ascensionEndsAt = state.ascensionEndsAt;
     uiState.archonWarning = state.archonWarning;
     uiState.mode = state.mode ?? 'ffa';
+    uiState.winnerTeamId = state.winnerTeamId ?? -1;
+    uiState.teamCount = state.teamCount ?? 0;
     const seatEntries: LobbySeatEntry[] = [];
     state.seats?.forEach((seat, key) => {
-      seatEntries.push({ key, username: seat.username ?? '' });
+      seatEntries.push({
+        key,
+        username: seat.username ?? '',
+        teamId: seat.teamId ?? 255,
+      });
     });
     uiState.seatEntries = seatEntries;
+    const allies: UiState['allies'] = [];
+    state.allies?.forEach((ally, key) => {
+      if (ally === undefined) return;
+      allies.push({
+        key,
+        teamId: ally.teamId,
+        x: ally.x,
+        y: ally.y,
+        alive: ally.alive,
+      });
+    });
+    uiState.allies = allies;
 
     const local = findLocalPlayer(state, room.sessionId);
     if (local !== null) {
       localKey = local.key;
       latestLocal = local.player;
+      const teamId = local.player.teamId;
+      if (teamId !== undefined && teamColorCss(teamId) !== '') {
+        localTeamId = teamId;
+      }
       if (local.player.spawned) {
         const snapshot: ServerLocalSnapshot = {
           x: local.player.x,
@@ -1329,10 +1385,42 @@ async function bootstrap(): Promise<void> {
       minimapContext.fill();
     }
     for (const player of players) {
-      minimapContext.fillStyle = player.local ? '#53d6ff' : '#f97316';
-      minimapContext.beginPath();
-      minimapContext.arc(toX(player.x), toY(player.y), 3, 0, Math.PI * 2);
-      minimapContext.fill();
+      const squadColor = teamColorCss(player.teamId ?? 255);
+      if (squadColor !== '') {
+        minimapContext.fillStyle = squadColor;
+        minimapContext.beginPath();
+        minimapContext.arc(
+          toX(player.x),
+          toY(player.y),
+          player.local ? 4 : 3,
+          0,
+          Math.PI * 2,
+        );
+        minimapContext.fill();
+        if (player.local) {
+          minimapContext.strokeStyle = '#ffffff';
+          minimapContext.lineWidth = 1.5;
+          minimapContext.stroke();
+        }
+      } else {
+        minimapContext.fillStyle = player.local ? '#53d6ff' : '#f97316';
+        minimapContext.beginPath();
+        minimapContext.arc(toX(player.x), toY(player.y), 3, 0, Math.PI * 2);
+        minimapContext.fill();
+      }
+    }
+    if (uiState.mode === 'squads') {
+      for (const ally of uiState.allies) {
+        if (!ally.alive) continue;
+        if (ally.key === localKey) continue;
+        if (!Number.isFinite(ally.x) || !Number.isFinite(ally.y)) continue;
+        const color = teamColorCss(ally.teamId);
+        if (color === '') continue;
+        minimapContext.fillStyle = color;
+        minimapContext.beginPath();
+        minimapContext.arc(toX(ally.x), toY(ally.y), 3, 0, Math.PI * 2);
+        minimapContext.fill();
+      }
     }
   }
 
@@ -1352,6 +1440,7 @@ async function bootstrap(): Promise<void> {
         maxHp: latestLocal.maxHp,
         alive: local.alive,
         local: true,
+        teamId: latestLocal.teamId ?? 255,
       });
     }
     players.push(...sampled.players);
@@ -1427,6 +1516,19 @@ async function bootstrap(): Promise<void> {
   const homeJoinButton =
     requireElement<HTMLButtonElement>('#home-join-button');
   const homeError = requireElement<HTMLParagraphElement>('#home-error');
+  const homeMode = requireElement<HTMLSelectElement>('#home-mode');
+  const homeTeamCount =
+    requireElement<HTMLSelectElement>('#home-team-count');
+  const homeTeamCountLabel =
+    requireElement<HTMLElement>('#home-team-count-label');
+
+  const syncHomeModeVisibility = (): void => {
+    const squads = homeMode.value === 'squads';
+    homeTeamCount.hidden = !squads;
+    homeTeamCountLabel.hidden = !squads;
+  };
+  homeMode.addEventListener('change', syncHomeModeVisibility);
+  syncHomeModeVisibility();
 
   homeScreen.hidden = false;
   statusElement.textContent = 'Choose create or join a room';
@@ -1484,12 +1586,17 @@ async function bootstrap(): Promise<void> {
     homeJoinButton.disabled = true;
     statusElement.textContent = 'Connecting…';
     try {
+      const createOptions =
+        homeMode.value === 'squads'
+          ? {
+              mode: 'squads',
+              teamCount: Number(homeTeamCount.value),
+              username: normalizedUsername,
+            }
+          : { mode: 'ffa', username: normalizedUsername };
       const room =
         joinCode === null
-          ? await client.create(ROOM_NAME, {
-              mode: 'ffa',
-              username: normalizedUsername,
-            })
+          ? await client.create(ROOM_NAME, createOptions)
           : await client.joinById(joinCode, {
               username: normalizedUsername,
             });

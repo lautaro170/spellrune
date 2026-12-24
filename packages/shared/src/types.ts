@@ -76,4 +76,8 @@ export interface RuneSlot {
   readonly runeId: RuneId | null;
 }
 
-export type MatchEndReason = 'ascension' | 'last-connected' | 'no-players';
+export type MatchEndReason =
+  | 'ascension'
+  | 'last-connected'
+  | 'last-team'
+  | 'no-players';

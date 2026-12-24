@@ -104,6 +104,20 @@
         <h1>Philosopher's Stone Arena</h1>
         <label class="home-screen__label" for="home-username-input">Username</label>
         <input id="home-username-input" class="username-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Enter username" />
+        <div class="home-screen__mode">
+          <label class="home-screen__label" for="home-mode">Mode</label>
+          <select id="home-mode" class="home-screen__select" aria-label="Game mode">
+            <option value="ffa">Free-for-all</option>
+            <option value="squads">Squads</option>
+          </select>
+          <label class="home-screen__label" for="home-team-count" id="home-team-count-label" hidden>Teams</label>
+          <select id="home-team-count" class="home-screen__select" aria-label="Team count" hidden>
+            <option value="2">2 teams</option>
+            <option value="3">3 teams</option>
+            <option value="4">4 teams</option>
+            <option value="5">5 teams</option>
+          </select>
+        </div>
         <button id="home-create-button" class="lobby-button" type="button">Create room</button>
         <div class="home-screen__row">
           <input id="home-join-code" class="home-screen__code" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code" />

@@ -35,6 +35,7 @@ interface SeatInternals {
   rmbSpellId: RmbSpellId;
   username: string;
   seatKey: string;
+  teamId: number | null;
 }
 
 interface RoomInternals {
