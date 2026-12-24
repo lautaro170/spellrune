@@ -1,6 +1,6 @@
 # ADR-004 — Session lifecycle, Overtime, disconnect-as-death, and match end
 
-- **Status:** Accepted (M0 gate)
+- **Status:** Accepted (M0 gate). **Superseded in part by ADR-005 (2026-12-23):** spectators removed (§5), join-in-progress allowed during `playing`/`overtime` (§1), rematch keeps connected players' seats (§1), Squads team end rules (`last-team`, `winnerTeamId`, §3), and deliberate-leave semantics (§4).
 - **Date:** 2026-12-16
 - **Owners:** Architecture / match & networking
 - **Related:** `plan.md` §2.6, §2.7, §2.8, §2.9; `docs/RULES.md` §1, §3, §6–§9; `docs/TUNING.md` §1; supersedes the Sudden Death rules of `Description.md` §1 and the phase/session sections of `Architecture.md` §4–§5 where they conflict.

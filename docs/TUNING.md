@@ -302,7 +302,7 @@ Archon warning times: first spawn 150 s with warning at 135 s (2:15); after deat
 
 ---
 
-## 9. Rune pool, drops, pickup, and swap
+## 9. Rune pool, drops, pickup, and rune drop input
 
 | Key | Baseline | Source | Notes |
 | :--- | ---: | :--- | :--- |
@@ -313,8 +313,9 @@ Archon warning times: first spawn 150 s with warning at 135 s (2:15); after deat
 | `VITALITY_SPARK.staminaFraction` | 1.0 | [CODE] | Refill stamina. |
 | `VITALITY_SPARK.despawnSec` | 45 | [CODE] | Consumable; not a rune ID. |
 | `WORLD.groundDropDespawnSec` | 45 | [CODE] | Runes dissolve → return to pool. |
-| `WORLD.runeSwapRange` | 96 u | [CODE] | Player centre to ground rune centre; nearest; tie lowest drop ID. |
-| `SWAP_COOLDOWN_SEC` | 0 | RULES §5 | No swap cooldown. |
+| `WORLD.runeSwapRange` | **removed** | ADR-005 | Former 96-unit swap rule removed; `1`–`4` now drops the slot's rune (RULES §5). |
+| Rune drop cooldown | 0 | RULES §5 | `1`–`4` rune drop has no cooldown; not a cast. |
+| Rune drop self-pickup guard | geometric: leave pickup radius | [RULE] RULES §5 / D24 | Dropper cannot re-pick until `distance > player.radius + drop.radius` (32 u baseline); clears permanently; no timer; other players pick up immediately. |
 | Drop radius: rune / Spark / Stone | 12 / 10 / 16 u | [GUESS] | Pickup when distance ≤ player radius (20) + drop radius → 32 / 30 / 36 u. |
 | `DEATH_DROP_RUNES` | 1 rune, or 1 Spark if no runes equipped | [PLAN] | Remaining runes stay through respawn. |
 | `LUCKY_CHARM_TIE_BREAK` | seeded RNG | [PLAN] | Uniform over tied highest-tier equipped runes. |
@@ -332,6 +333,9 @@ Archon warning times: first spawn 150 s with warning at 135 s (2:15); after deat
 | Respawn disable or respawn lock | none |
 | OOC regen disable | none |
 | Pickup locks / killer pickup lock / spawn lock | none (0 s) |
+| 1–4 rune swap (96 u) | removed — replaced by rune drop + walk-over (ADR-005) |
+| Spectator mode / spectator view | removed — every client is a seat; join-in-progress (ADR-005) |
+| Rune drop re-pickup timer | none — geometric leave-radius guard only (D24) |
 | Spell Eater growth per eaten projectile | 0 (size and damage unchanged) |
 | Spell Eater wall immunity | false (Runic Walls/static walls behave normally) |
 | Spell Eater vs mob attacks, explosions, hazards, Runic Walls | none (only PC vs hostile player-owned projectiles and Astral Hook in flight) |

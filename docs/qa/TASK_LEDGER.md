@@ -21,8 +21,8 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | BUG-001 | done | Medium | Client/render + netcode latency | Projectile display feels slightly laggy in multiplayer playtest | orchestrator | Closed as duplicate/covered by BUG-008 (`ec68382`): measured root causes fixed (patch cadence 16→20 Hz, input→visible p50 63→47 ms, client render/Graphics rework); p95 ~95 ms residual and browser frame-time A/B tracked in BUG-008. |
 | FEAT-001 | done | High | Client UI + protocol + session/respawn | Pre-match loadout screen reused as death/revive screen | orchestrator | Committed `5f7ba42`. Headless PASS (155 tests), online smoke + SDK QA PASS, reviewer APPROVE after username-input fix; full gate (test/lint/typecheck/build/smoke/QA) green. |
 | FEAT-002 | done | Medium | Client HUD + shared catalogs + schema projection | HUD layout with rune stack, bottom-left vitals, bottom-right spell boxes with cooldowns, and hover tooltips | orchestrator | Committed `832927b`. 212 tests, lint, typecheck, build, smoke:m4 + feat-001/feat-002 online QA PASS; reviewer APPROVE after 5 fixes + tooltip edge fix; manual browser check residual risk. |
-| BUG-002 | triage | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.1 says seats cleared and clients must re-seat. Needs triage/decision on reseat flow. |
-| BUG-003 | triage | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Pre-existing baseline behavior flagged by FEAT-001 reviewer; `RULES.md` §8.2 reserves the seat for 60 s on disconnect (`onDrop` does, `onLeave` does not). Needs triage/decision on deliberate leave semantics. |
+| BUG-002 | ready | Medium | Match/session rematch lifecycle | `resetToLobby` keeps seats/seatOrder instead of clearing seats for rematch | orchestrator | Owner ruling 2026-12-23 (ADR-005): connected players keep seats/teams across rematch; RULES §8.1 amended (no longer clears seats). Code already matches; close via verification in FEAT-016 (test that reserved disconnected seats are dropped and connected seats retained). |
+| BUG-003 | ready | Medium | Match/session disconnect lifecycle | Graceful `onLeave` during live match eliminates immediately instead of 60 s reconnect reservation | orchestrator | Owner ruling 2026-12-23 (ADR-005): deliberate leave = immediate elimination; unexpected transport drop = 60 s reconnect reservation. RULES §8.2 amended to match. Close via verification in FEAT-016 (headless test for both paths). |
 | BUG-004 | done | Medium | Client/render + schema projection | Hawk Eye rune does not zoom out the local player's camera | orchestrator | Committed `c205ec1`. Camera scale uses authoritative `visionMultiplier` (5 camera tests + 3 projection/AOI tests); reviewer APPROVE; full gate 29 files/226 tests + lint/typecheck/build + online smoke/QA PASS. |
 | BUG-005 | done | Medium | Simulation/combat utility + tuning | Astral Hook vs wall teleports the caster instantly instead of pulling them quickly toward the wall | orchestrator | Committed `f20ed56`. Tick pull at 800 u/s toward clearance, boundary/Runic Wall edge tests (6 tests), no teleport; reviewer APPROVE after boundary-normal fix; full gate + smoke/QA PASS. |
 | FEAT-003 | done | Medium | Client routing/UI + protocol + test room | `/test` test room with free rune/spell editing and a dummy enemy | orchestrator | Committed `d5d3a0a`. Headless 20 tests + lint/typecheck/build + full suite 267 tests + online `scripts/qa/feat-003-online.mjs` `ok:true` + `smoke:m4` PASS; reviewer APPROVE after fixes. |
@@ -41,6 +41,9 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-012 | done | Medium | Rules/tuning data | Playtest 2: Star Dust projectile size ×3 (radius 24); Flame Wave radius +30% (36.4) | orchestrator | Committed `ed7ac9c`. Verifier PASS: 5 independent tests (`tests/feat012-playtest2-sizes.test.ts`) + 37 targeted; exact config values + all other fields unchanged, cast radii propagated, size multipliers (Glass ×2 → 48/72.8, Sniper ×0.75 → 18/27.3), Arcane/Cinder unchanged, FEAT-007 geometry valid at new radii; stale verifier test assertions updated. Full gate 50 files/436 tests + lint/typecheck/build pass. Residual: manual browser size/readability check, balance watch. |
 | FEAT-013 | done | Medium | Rules/tuning data + combat | Cinder Bomb option A: lower instant burst (direct 12, explosion 20), keep field at 10/tick (divisor 2) | orchestrator | Committed `257dcab`. Verifier PASS: 9 independent tests (`tests/feat013-cinder-option-a.test.ts`) + 73 targeted; config 12/20/divisor 2, field tick unchanged (10/5/12/20), burst 32, two unbuffed 64<100, Glass×Overcharge×3=96, triggers/timing/radius unchanged, docs drift clean. Full gate 51 files/445 tests + lint/typecheck/build PASS. |
 | FEAT-014 | done | Medium | Client render + schema projection + tuning | Star Dust stomp feel (cast shockwave VFX + dust + camera shake + knockback 70) and Flame Wave flamethrower visuals (flickering flame cone + ember trail + nozzle glow) | orchestrator | Committed `840041e`. Verifier PASS: 17 independent tests (`tests/feat014-stomp-flame-presentation.test.ts`) + implementer/helper tests; pulse success-only origin/maxRange/lifetime/expiry/Ghost, schema+AOI+spectator parity, client projection, ring/dust/shake/flame helpers, FEAT-007 green. Reviewer APPROVE after keyed PooledLayer reuse + ember cache fix. Full gate 57 files/492 tests + lint/typecheck/build + smoke:m4 + feat008-online PASS. |
+| FEAT-015 | ready | Medium | Shared sim/economy + protocol + client HUD | `1`–`4` rune drop replacing the 96-unit swap, with dropper self-pickup guard | orchestrator | Owner ruling 2026-12-23 (ADR-005, RULES §5, D24). `swapSlot` → `slotKey`; drop at feet, 45 s dissolve, free-for-all, stats recompute; dropper guard clears on leaving pickup radius. Docs committed; brief pending. |
+| FEAT-016 | ready | High | Room lifecycle/netcode + client home/lobby | Home screen with create/join by 6-char room code (`/join/<CODE>`), private rooms, remove spectator mode, join-in-progress, close BUG-002/BUG-003 | orchestrator | Owner ruling 2026-12-23 (ADR-005, RULES §8.1–8.4, D19–D20). No `LobbyRoom`; `roomId` = code; `maxClients = 10`; joins in `playing`/`overtime` enter unspawned; joins in `ended` seat for next match; rematch keeps connected seats; leave vs drop semantics. Brief pending. |
+| FEAT-017 | ready | High | Sim teams + schema + client minimap/lobby | Squads mode: `teamCount` 2–5 chosen at creation, auto-balance, ally minimap positions, no friendly damage, team win / `last-team` end | orchestrator | Owner ruling 2026-12-23 (ADR-005, RULES §8.3/§8.5, §10 preamble, D21–D23). One `areHostile` predicate across all damage/target/spawn sites; `AllySchema` view-filtered ally map; `winnerTeamId`. Brief pending. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -239,15 +242,15 @@ One reusable pre-match/death overlay screen:
 
 ## BUG-002 — `resetToLobby` retains seats/seatOrder across rematch
 
-- **Status:** triage; pre-existing baseline issue found while reviewing FEAT-001.
-- **Evidence:** `packages/server/src/room/ArenaRoom.ts` `resetToLobby` nulls `world` and replaces views but leaves `seats`/`seatOrder`; `tickRoom` can immediately satisfy `minPlayers` and start the next countdown. Conflicts with `docs/RULES.md` §8.1 ("seats cleared... they must seat again").
-- **Next step:** Decide whether to clear seats and add a re-seat/lobby flow, or amend the rule; not part of FEAT-001.
+- **Status:** ready — owner ruling recorded 2026-12-23 (ADR-005); to be closed by verification in FEAT-016.
+- **Evidence:** `packages/server/src/room/ArenaRoom.ts` `resetToLobby` nulls `world` and replaces views but leaves `seats`/`seatOrder`; `tickRoom` can immediately satisfy `minPlayers` and start the next countdown. Conflicts with the former `docs/RULES.md` §8.1 ("seats cleared... they must seat again").
+- **Ruling (2026-12-23):** connected players keep their seats and teams across rematch; seats of disconnected/reserved players are dropped at rematch; `RULES.md` §8.1 amended. FEAT-016 must verify: connected seats retained, reserved seats dropped, fresh world/pool, countdown logic applies.
 
 ## BUG-003 — Graceful `onLeave` during live match skips reconnect reservation
 
-- **Status:** triage; pre-existing baseline issue found while reviewing FEAT-001.
-- **Evidence:** `ArenaRoom.onLeave` calls `removeSeat(sessionId, active)` which runs `disconnectPlayer` + `eliminatePlayer` immediately; `onDrop` uses the 60 s `allowReconnection` reservation. `docs/RULES.md` §8.2 reserves the seat for 60 s on disconnect.
-- **Next step:** Confirm whether explicit leave should be an immediate forfeit (document) or follow the 60 s reservation path; not part of FEAT-001.
+- **Status:** ready — owner ruling recorded 2026-12-23 (ADR-005); to be closed by verification in FEAT-016.
+- **Evidence:** `ArenaRoom.onLeave` calls `removeSeat(sessionId, active)` which runs `disconnectPlayer` + `eliminatePlayer` immediately; `onDrop` uses the 60 s `allowReconnection` reservation.
+- **Ruling (2026-12-23):** deliberate leave during `playing`/`overtime` is an immediate elimination (death pipeline + elimination, no reservation); an unexpected transport drop keeps the 60 s reconnect reservation. `RULES.md` §8.2 amended. FEAT-016 must verify both paths headlessly and in the online harness.
 
 ## BUG-004 — Hawk Eye rune does not zoom out the player screen
 
@@ -724,3 +727,58 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
 | 2026-12-23 | verifier | Independent FEAT-014 verification + stale test updates | PASS: `tests/feat014-stomp-flame-presentation.test.ts` 17 independent tests + implementer/helper tests; full suite 57 files/492 tests; lint/typecheck/build PASS | Verifier report |
 | 2026-12-23 | orchestrator | Release gate | PASS: 57 files/492 tests, lint, typecheck, build; live server `smoke:m4` (`aoiHidClientB: true`) + `scripts/qa/feat008-online.mjs` (`ok:true`) pass; server stopped | This ticket |
 | 2026-12-23 | orchestrator | Residuals | Manual browser visual check of shockwave/dust/shake/flame cone/embers; camera shake (≤10 u, 0.35 s) participates in `screenToWorld` aim during pulse; latent spectator transient cleanup parity inherited from cinderBlasts | This ticket |
+
+## FEAT-015 — `1`–`4` rune drop replacing the 96-unit swap (self-pickup guard)
+
+- **Status:** ready; brief pending.
+- **Reported:** 2026-12-23 owner ruling — "replace to run drop, remove swap. swap is replaced by drop and walk over."
+- **Spec:** ADR-005 §4; `docs/RULES.md` §0, §2.5, §3.4, §4.8, §5, §9, §10 (Overcharge), §11 D24; `docs/TUNING.md` §9–§10; `packages/shared/src/protocol.ts` (`InputFrame.slotKey`), `packages/shared/src/constants.ts` (`WORLD.runeSwapRange` removal), `packages/server/src/sim/World.ts` (`trySwapRune` → rune drop), `packages/server/src/match/RunePool.ts`, `packages/client/src/main.ts` + HUD footer, tests.
+- **Requested behavior:**
+  - `1`–`4` (`slotKey` 0–3) drops the rune in that slot at the player's centre as a normal rune ground drop (45 s dissolve, free-for-all, `RunePool` `equipped → ground`); slot empties; stats recompute once (HP% preserved). Alive + spawned + non-empty slot only; otherwise no-op. Allowed while protected/Overloaded/grappled/pulled. No cooldown; not a cast (no protection cancel, no Overcharge idle reset, no Catalyst trigger).
+  - Self-pickup guard (D24): dropper cannot pick up their own drop while inside its pickup radius; guard clears permanently on the first tick the dropper's centre is farther than `player.radius + drop.radius`; every other player picks up immediately; death/PvE drops have no guard.
+  - Remove the 96-unit swap rule, nearest-drop tie-break, and `WORLD.runeSwapRange`. Swap workflow = drop → step off → walk over desired rune (existing lowest-empty-slot walk-over); note same-tick pickup ordering (drop in control phase, pickups in consequences).
+  - Input rename `swapSlot` → `slotKey` through protocol, sanitizer, queue merge, neutral frame, tests; client footer hint `1–4 drop rune`.
+- **Acceptance criteria:**
+  - [ ] Headless tests: drop success vs no-op cases; pool conservation across drop/pickup/dissolve; self-guard blocks only the dropper until outside radius, then allows; others immediate; stats recompute (stat runes, Glass Archmage, Vitality Stone) on drop; protected/Overloaded/grapple drops; death-drop/pre-existing dropped rune interactions; `slotKey` validation/overflow/neutral frame; randomized conservation trace updated.
+  - [ ] Stale swap tests removed/rewritten; TUNING/RULES code alignment; test room still works.
+  - [ ] Independent verifier PASS; reviewer on shared-core change; full gate + online smoke (protocol/schema/client change); manual browser check residual.
+- **Not in scope:** GUI drag/drop, rune transfer UI, changes to death drop selection, new tuning timers.
+
+## FEAT-016 — Home screen, private rooms (create/join by code), remove spectators, join-in-progress
+
+- **Status:** ready; brief pending.
+- **Reported:** 2026-12-23 owner rulings (ADR-005 §1–§2) — main lobby with create/join room, 6-char code + deep link, no public rooms; allow joining an ongoing match; remove spectator mode; rematch keeps connected seats; deliberate leave semantics.
+- **Spec:** ADR-005 §1–§2, §5; `docs/RULES.md` §0, §1, §2.1, §3.3, §3.5, §8.1–§8.4, §9, §11 D19–D20; `plan.md` §2.8 (still stale: edit permission-blocked, see ADR-005 note); `packages/shared/src/protocol.ts`, `constants.ts`, `packages/server/src/index.ts`, `packages/server/src/room/{ArenaRoom,ArenaState}.ts`, `packages/client/src/{main.ts,index.html}`, `packages/client/src/net/*`, smoke/QA scripts.
+- **Requested behavior:**
+  - `/` Home screen: username, Create room (mode `ffa`/`squads` + teamCount for squads), Join room (code); `/join/<CODE>` deep link prefills/auto-joins; `/test` unchanged.
+  - `onCreate`: 6-char room code (= `roomId`, alphabet `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, case-insensitive, collision-checked); validate `mode`/`teamCount` in `onAuth`/`onCreate` with `ServerError`; no `LobbyRoom`/query/listing; `maxClients = MAX_PLAYERS`; autoDispose when empty.
+  - Room lobby state (`seats` list with username/teamId, `mode`, `teamCount`, phase, countdown, connectedPlayers); lobby UI with copy-code and team badges.
+  - Remove spectator mode: `spectators` map, `SPECTATOR_CAPACITY`, spectator branches in `onJoin`/`onDrop`/`onLeave`/`onReconnect`/`onDispose`/`resetToLobby`/sync; `/test` excess clients rejected by capacity; RULES D16 removed.
+  - Admission: `waiting`/`countdown` seat up to 10; `playing`/`overtime` join-in-progress becomes a new unspawned seat (first-spawn flow, §3.3 spawn, 2.0 s protection, no runes, Overtime deaths 0; appended to `seatOrder`; team assignment via FEAT-017 when present); `ended` joiner seated for next match.
+  - Rematch: connected players keep seats/teams; reserved disconnected seats dropped; fresh world/pool; closes BUG-002.
+  - Deliberate leave during `playing`/`overtime`: death pipeline + immediate elimination (no reservation); transport drop keeps 60 s reservation; closes BUG-003.
+  - Client: leave button, lobby username/loadout editing, clean errors for room-not-found/full.
+- **Acceptance criteria:**
+  - [ ] Headless tests: code generation/normalization/collision; invalid options rejected; admission in every phase; late-join entry state + spawn + protection; `ended` join; rematch seat retention/reserved drop; leave vs drop; no spectator code paths remain; `/test` capacity.
+  - [ ] Online harness/Playwright: create → code → second client joins → lobby → match → late join → result → rematch; deep link; wrong code error; room full error.
+  - [ ] Independent verifier PASS; reviewer (high-risk netcode/lifecycle); full gate + online smoke updates; manual browser check residual.
+- **Not in scope:** public rooms, host/admin controls, matchmaking, rate limiting, manual team selection, spectator/replay.
+
+## FEAT-017 — Squads mode: 2–5 teams at creation, ally minimap, no friendly damage, team win
+
+- **Status:** ready; brief pending.
+- **Reported:** 2026-12-23 owner ruling (ADR-005 §3) — squads selected at room creation; duos and trios possible by choosing the number of teams; teammate locations on minimap; no friendly damage; win condition unchanged (one player must hold the 3 pieces).
+- **Spec:** ADR-005 §3, §5; `docs/RULES.md` §0, §1, §2.1, §2.3, §2.5, §3.3, §4.6, §4.8, §5, §6, §7, §8.1–§8.3, §8.5, §9, §10 preamble, §11 D21–D23; `packages/shared/src/protocol.ts`; `packages/shared/src/constants.ts`; `packages/server/src/sim/*` (`World`, `entities`, `stats`), `packages/server/src/combat/{projectileSystem,area,hookSystem,rmb}.ts`, `packages/server/src/pve/PveSystem.ts`, `packages/server/src/room/{ArenaState,ArenaRoom}.ts`, `packages/client/src/net/state.ts`, `packages/client/src/{main.ts,render/scene.ts}`, `packages/client/index.html`.
+- **Requested behavior:**
+  - `mode: 'squads'` + `teamCount` 2–5 fixed at creation; synced `mode`, `teamCount`, `winnerTeamId`; `PlayerSchema.teamId` (`uint8`, `NO_TEAM = 255` in FFA); client labels Team A–E and 5 colours.
+  - Auto-balance on join (fewest seated players, ties lowest index); reconnect keeps team; teams persist across rematch; countdown needs `seats ≥ max(minPlayers, teamCount)` and every team ≥ 1 seat; 10 seats immediate.
+  - One `areHostile`/`areEnemies` predicate used by every site: projectile direct hits (pass through teammates), explosions (Cinder burst/field, Sticky Fuse, Volatile Overload, Counter blast), hazards (puddles/fields), Astral Hook (ignore/pass through), Magnetic Pull targeting, Counter absorb trigger, Spell Eater contact (never same-team), spawn scoring enemy set.
+  - PvE mobs hostile to all; PvE/death drops free-for-all; Stone free-for-all, per-holder buffs.
+  - Minimap ally visibility: view-filtered `AllySchema { teamId, x, y, alive }` in `state.allies`, own-team entries (incl. self) added to each client's `StateView` regardless of AOI; enemies remain AOI-filtered; client draws ally dots in team colour + team-coloured players in AOI; result screen names winning team.
+  - Win/loss: Ascension (one player holds all 3 for 25 s) → `winnerId = holder`, `winnerTeamId = holder.teamId`, `ascension`; `liveTeams == 1` → `last-team`, `winnerTeamId` set, `winnerId = -1`; `liveTeams == 0` → `no-players`, both `-1`; FFA `winnerTeamId = -1`.
+  - Removal of spectator references in `ArenaState`/sync if still present after FEAT-016.
+- **Acceptance criteria:**
+  - [ ] Headless: friendly-fire matrix test per source (projectile pass-through, explosion/field/puddle 0, teammate explosion does not consume/trigger Counter, Volatile Overload ignores teammate projectiles, Hook pass-through, Magnetic Pull skips teammates, Spell Eater same-team no contact, spawn scoring, Vampiric Spark no heal); team auto-balance and counts; team countdown rules; `last-team`/`no-players`/`ascension` winner fields; AllySchema visibility (teammates outside AOI included, enemies never leaked); FFA regression unchanged.
+  - [ ] Client tests: ally minimap rendering, team colours, result team display, lobby team UI; online harness/Playwright flow with two teams.
+  - [ ] Independent verifier PASS; reviewer (high-risk shared core); full gate + online smoke; manual browser check residual.
+- **Not in scope:** team chat/pings, manual team picking, team-owned Stone pools, friendly-fire toggles, voice.
