@@ -44,6 +44,10 @@ body {
   background: linear-gradient(to bottom, rgba(7, 11, 20, 0.95), transparent);
 }
 
+.hud--top .status {
+  margin-left: auto;
+}
+
 .hud--bottom {
   bottom: 0;
   justify-content: center;

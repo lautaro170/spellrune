@@ -1,4 +1,4 @@
-# Philosopher's Stone Arena
+# Spellrune
 
 Top-down browser multiplayer PvP arena game. The implementation follows `plan.md`; `Description.md` is the functional source and `Architecture.md` is the original architecture standard, with the corrections recorded in `plan.md`.
 

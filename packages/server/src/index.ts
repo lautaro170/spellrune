@@ -28,7 +28,7 @@ try {
     }),
     listenError,
   ]);
-  console.log(`Spellrune arena server listening on ws://localhost:${port}`);
+  console.log(`Spellrune server listening on ws://localhost:${port}`);
 } catch (error) {
   console.error(error);
   process.exit(1);
