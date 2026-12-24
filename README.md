@@ -58,30 +58,43 @@ This builds all packages, starts the Colyseus server on `0.0.0.0:2567`, and serv
 - `ARENA_MIN_PLAYERS` and `ARENA_COUNTDOWN_SECONDS` pass through to the server (`NODE_ENV` is not forced, so the default minimum is `2`). `VITE_SERVER_URL` overrides the WebSocket URL at build time; if `PORT` is changed from `2567`, rebuild with `VITE_SERVER_URL=ws://<host>:<port>`.
 - Press Ctrl+C to stop both processes.
 
-## Cloudflare Pages
+## Cloudflare deployment
 
-Cloudflare Pages hosts the static client only. The Colyseus server must be hosted separately and reachable over `wss://`: Pages serves the app over HTTPS, so browsers block mixed-content `ws://` connections, and Vite bakes `VITE_SERVER_URL` into the build in place of the host-derived fallback.
+Cloudflare hosts the static client only. The Colyseus server must be hosted separately and reachable over `wss://`: Cloudflare serves the app over HTTPS, so browsers block mixed-content `ws://` connections, and Vite bakes `VITE_SERVER_URL` into the build in place of the host-derived fallback.
 
-Pages project settings:
+### Cloudflare Workers Static Assets (current)
+
+The repository deploys the client as Cloudflare Workers Static Assets using `wrangler.jsonc`, with no custom Worker script:
+
+- `assets.directory` is `./packages/client/dist`.
+- `assets.not_found_handling` is `"single-page-application"`, so deep links such as `/test` and `/join/<CODE>` serve the SPA (`index.html`).
+- Do not add `packages/client/public/_redirects` back: Workers Static Assets rejects `/* /index.html 200` as an infinite loop (error `100324`). The SPA fallback comes from `wrangler.jsonc` only.
+
+Workers Builds settings:
 
 | Setting | Value |
 | :--- | :--- |
 | Root directory | `/` (repository root) |
-| Build command | `npm run build` (builds shared, server, and client), or `npm run build -w @spellrune/shared && npm run build -w @spellrune/client` for the static client only |
-| Build output directory | `packages/client/dist` |
-| Node.js version | 22 via `.node-version` (or set `NODE_VERSION=22.12.0`) |
+| Build command | `npm run build --workspace=@spellrune/shared && npm run build --workspace=@spellrune/client` (or `npm run build`) |
+| Deploy command | `npx wrangler deploy` |
+| Node.js version | 22 via `.node-version` (`22.15.1`, or set `NODE_VERSION=22.15.1`) |
 
-Environment variables (Cloudflare Pages dashboard -> Settings -> Environment variables), set for **both Production and Preview**:
+Environment variables (Workers Builds dashboard -> Settings -> Variables and Secrets), set for **both Production and Preview** builds:
 
 | Variable | Value | Scope |
 | :--- | :--- | :--- |
 | `VITE_SERVER_URL` | `wss://<your-server-host>` | Build time |
 
+### Classic Cloudflare Pages
+
+A Pages project pointed at the same repository also works: use root directory `/`, build command `npm run build` (or the static-client-only command above), build output directory `packages/client/dist`, and Node.js 22 via `.node-version` (`NODE_VERSION=22.15.1`). Pages applies its default SPA fallback (serving `index.html` for unknown paths) when the output has no `404.html` and no `_redirects` file, so `/test` and `/join/<CODE>` work without one.
+
+Shared notes (both targets):
+
 - Vite inlines `VITE_SERVER_URL` at build time, so changing the value requires a redeploy (new build) to take effect.
-- If `VITE_SERVER_URL` is unset, the client falls back to `ws(s)://<page-hostname>:2567`, which is not reachable from a Pages deployment.
-- Deep links such as `/test` and `/join/<CODE>` are served the SPA by `packages/client/public/_redirects` (`/* /index.html 200`), copied to `packages/client/dist/_redirects`.
+- If `VITE_SERVER_URL` is unset, the client falls back to `ws(s)://<page-hostname>:2567`, which is not reachable from a Cloudflare deployment.
 - Local check: copy `packages/client/.env.example` to `packages/client/.env` (do not commit `.env`), or set `VITE_SERVER_URL` in the shell before `npm run build`. Vite reads env files from `packages/client`.
-- `npm run deploy` remains the local-network script described above and is separate from Cloudflare Pages.
+- `npm run deploy` remains the local-network script described above and is separate from Cloudflare.
 
 ## Workspace layout
 

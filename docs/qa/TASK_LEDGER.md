@@ -49,6 +49,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-019 | done | High | Client lobby + room teams | Squads lobby 2–5 colour-coded team boxes with nametags and per-box Join button; manual team selection (`select-team`) in waiting/countdown; no team size cap, empty teams allowed; join auto-balance unchanged | orchestrator | Committed `0006f3a`. Verified 2026-12-24: same full gate + verifier/client tests; `select-team` server/roster/UI wired; live probe moved A/B to team 0 and C to team 1 leaving team 2 empty (start stays playing with 2 live teams). Residuals: manual browser visual check of team boxes/colours; single-occupied-team Squads start immediately ends as `last-team` per RULES §8.3 (existing win condition; two-live-team start validated live). |
 | FEAT-020 | done | Medium | Sim stone drops + client HUD | Drop Philosopher's Stone pieces button (`drop-stone`) for teammates to consolidate; drops all carried pieces with self-pickup guard, cancels Ascension, win condition unchanged | orchestrator | Committed `0006f3a`. Verified 2026-12-24: same full gate; verifier independent World/room/HUD/guard/ascension/not-a-cast tests PASS; reviewer no blocking findings on `World.dropCarriedStonesVoluntary`; live probe sends `drop-stone` no-op safely. Residual: manual browser click/visibility check. |
 | FEAT-021 | done | Medium | Deployment config / client net URL / docs | Configure Cloudflare Pages static client deployment and verify WebSocket URL env override | orchestrator | Committed `ade0c2b`. Client already reads `import.meta.env.VITE_SERVER_URL` (`main.ts:96`) via `resolveServerUrl`; added `_redirects`, `.node-version` (`22.12.0`), `.env.example`, README Pages runbook, `ImportMetaEnv` typing. Verifier PASS: 73 files/748 tests, lint/typecheck/build, env build embeds `wss://example.test` (gone on clean rebuild), `dist/_redirects` present, preview `/`, `/test`, `/join/ABC123` 200. Residual: actual Pages deploy + live WSS server host external. |
+| BUG-011 | verified | High | Cloudflare deployment config | Cloudflare Workers deploy fails: `_redirects` `/* /index.html 200` rejected as infinite loop (error 100324) | orchestrator | Removed `packages/client/public/_redirects`; `wrangler.jsonc` `assets.not_found_handling: "single-page-application"`; `.node-version` 22.15.1; README Workers Static Assets runbook. Verifier PASS: 73 files/748 tests, lint/typecheck/build, dist has no `_redirects`, `wrangler deploy --dry-run` exit 0 (24 assets, no 100324). Committing. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -999,3 +1000,42 @@ Hosting/provisioning the Colyseus server (e.g. Cloudflare Workers/Durable Object
 | 2026-12-24 | verifier | Independent verification | PASS: `npm test` 73 files/748 tests, lint/typecheck/build PASS; `dist/_redirects` identity with public; env build embeds `wss://example.test` in `index-*.js`, clean rebuild removes it; preview `/test` and `/join/ABC123` 200 with SPA HTML; `.env.example` not gitignored; `.node-version` exact; README accurate; expected file set only. Residual: actual Cloudflare Pages deploy/live WSS host is external; pre-existing `npm run deploy` process (PID 2444) left untouched | Verifier report |
 | 2026-12-24 | orchestrator | Release gate | PASS: 73 files/748 tests, lint, typecheck, build; diff scope checked (5 changed/new files + ledger); no online smoke needed (config/docs/env typing only) | This ticket |
 | 2026-12-24 | orchestrator | Commit FEAT-021 | Committed `ade0c2b` (`feat(deploy): configure Cloudflare Pages client deployment and env WS URL (FEAT-021)`) — 6 files, +83; working tree clean | Git commit |
+
+## BUG-011 — Cloudflare Workers deploy fails: `_redirects` `/* /index.html 200` rejected as infinite loop
+
+- **Status:** verified
+- **Severity:** High (blocks deployment)
+- **Primary subsystem:** Cloudflare Workers Static Assets config (`wrangler.jsonc`, `packages/client/public/_redirects`, `.node-version`, `README.md`)
+- **Reported:** 2026-12-24 by user with Cloudflare Workers Build log:
+  - build command `npm run build --workspace=@spellrune/shared && npm run build --workspace=@spellrune/client` succeeded;
+  - deploy command `npx wrangler deploy` read 25 files from `packages/client/dist`, then failed: `Invalid _redirects configuration: Line 1: Infinite loop detected in this rule. This would cause a redirect to strip .html or /index and end up triggering this rule again. [code: 100324]`.
+  - log also shows `EBADENGINE eslint-visitor-keys@5.0.1` requires Node `^20.19.0 || ^22.13.0 || >=24`, current `22.12.0` (from `.node-version`).
+
+**Root cause**
+
+The project now deploys as Cloudflare Workers Static Assets via `wrangler.jsonc` (commit `c06f6a7`). Workers validates `_redirects` more strictly than Pages: `/* /index.html 200` normalizes `/index.html` to `/` and is rejected as an infinite loop. Workers SPA fallback must use `assets.not_found_handling: "single-page-application"` in `wrangler.jsonc`, not `_redirects`.
+
+**Expected behavior**
+
+Static client deploys via `npx wrangler deploy`; deep links `/test` and `/join/<CODE>` serve the SPA without `_redirects`.
+
+**Acceptance criteria**
+
+- [x] Remove `packages/client/public/_redirects`; built `packages/client/dist` contains no `_redirects`.
+- [x] `wrangler.jsonc` keeps `assets.directory: "./packages/client/dist"` and adds `"not_found_handling": "single-page-application"` (valid JSONC).
+- [x] `.node-version` bumped to `22.15.1` (>=22.13, matches local Node used for gates) and README `NODE_VERSION` example updated; engine warning gone from Cloudflare build.
+- [x] README Cloudflare section updated to the actual Workers Static Assets flow: build command (`npm run build --workspace=@spellrune/shared && npm run build --workspace=@spellrune/client`), deploy command `npx wrangler deploy`, `wrangler.jsonc` SPA fallback (`not_found_handling`), `VITE_SERVER_URL` build env var; note classic Pages still works (default SPA fallback when no `404.html`/`_redirects`).
+- [x] `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` pass; `npx wrangler deploy --dry-run` (if available) accepts config; independent verifier PASS; only scoped files changed.
+
+**Not in scope**
+
+Hosting the Colyseus server, adding a custom Worker script, changing client/server behavior or game rules, adding Cloudflare CI config.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | orchestrator | Intake + root cause | Workers Static Assets rejects `_redirects` SPA rule; use `assets.not_found_handling`; bump Node pin. Brief dispatched to implementer | User build log; `wrangler.jsonc`; this ticket |
+| 2026-12-24 | implementer | Remove `_redirects`, add `not_found_handling`, bump Node pin, update README | DONE: 73 files/748 tests, lint/typecheck/build PASS; dist has no `_redirects`; `wrangler deploy --dry-run` exit 0 (24 assets); `.wrangler` temp cleaned | Diff |
+| 2026-12-24 | verifier | Independent verification | PASS: full gate green; `packages/client/public` absent, dist `index.html` + assets only; `wrangler.jsonc` valid JSONC with `not_found_handling`; `npx wrangler@4 deploy --dry-run` exit 0, no error 100324; `.node-version` exact `22.15.1`; README accurate; expected files only. Residual: `wrangler dev` local probe blocked by local workerd compat-date cap 2026-12-21 (wrangler 4.172.1; deploy dry-run fine); actual Cloudflare deploy external | Verifier report |
+| 2026-12-24 | orchestrator | Release gate | PASS: 73 files/748 tests, lint, typecheck, build; `dist/_redirects` absent, `public/` absent; diff scope checked | This ticket |

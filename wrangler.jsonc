@@ -2,6 +2,7 @@
   "name": "spellrune",
   "compatibility_date": "2026-12-24",
   "assets": {
-    "directory": "./packages/client/dist"
+    "directory": "./packages/client/dist",
+    "not_found_handling": "single-page-application"
   }
 }
