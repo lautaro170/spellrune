@@ -10,9 +10,8 @@ export const SIM_TICK_HZ = 30;
 export const SIM_DT_SEC = 1 / SIM_TICK_HZ;
 export const STATE_PATCH_HZ = 20;
 
-export const MIN_PLAYERS = 8;
 export const MAX_PLAYERS = 10;
-export const LOBBY_COUNTDOWN_SEC = 10;
+export const LOBBY_COUNTDOWN_SEC = 5;
 export const RECONNECT_WINDOW_SEC = 60;
 export const RESULT_HOLD_SEC = 20;
 

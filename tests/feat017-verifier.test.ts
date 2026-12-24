@@ -10,6 +10,7 @@ import type { Client } from 'colyseus';
 import {
   ASCENSION_DURATION_SEC,
   COMBAT,
+  LOBBY_COUNTDOWN_SEC,
   INPUT_PRESSED,
   MAX_PLAYERS,
   RUNE_TUNING,
@@ -158,13 +159,14 @@ interface RoomInternals {
   seats: Map<string, SeatInternals>;
   seatOrder: string[];
   clients: FakeClient[];
-  minPlayers: number;
   countdownSeconds: number;
   countdownRemaining: number;
   playerSchemas: Map<number, PlayerSchema>;
   allySchemas: Map<number, AllySchema>;
   allowReconnection: ReturnType<typeof vi.fn>;
   handleRevive(sessionId: string): void;
+  handleStartGame(sessionId: string): void;
+  handleSelectTeam(sessionId: string, raw: unknown): void;
   startMatch(): void;
   resetToLobby(): void;
   syncState(): void;
@@ -403,81 +405,101 @@ describe('FEAT-017 verifier: auto-balance', () => {
 // 3. Countdown condition
 // ---------------------------------------------------------------------------
 
-describe('FEAT-017 verifier: countdown condition', () => {
-  it('squads starts on max(minPlayers, teamCount) seats with every team covered and cancels on break', async () => {
-    const room = await createRoom({ mode: 'squads', teamCount: 3 });
+describe('FEAT-017 verifier: countdown condition (ADR-006)', () => {
+  it('never auto-starts in waiting for FFA or covered Squads, even at 10 seats', async () => {
+    expect(LOBBY_COUNTDOWN_SEC).toBe(5);
+    const ffaRoom = await createRoom({ mode: 'ffa' });
+    const ffa = internalsOf(ffaRoom);
+    ffa.countdownSeconds = LOBBY_COUNTDOWN_SEC;
+    for (let i = 0; i < MAX_PLAYERS; i += 1) join(ffaRoom, `ffa-${i}`);
+    for (let i = 0; i < 10; i += 1) ffa.tickRoom(1 / 30);
+    expect(ffa.roomPhase).toBe('waiting');
+    expect(ffa.countdownRemaining).toBe(0);
+    expect(ffa.world).toBeNull();
+
+    const squadsRoom = await createRoom({ mode: 'squads', teamCount: 5 });
+    const squads = internalsOf(squadsRoom);
+    squads.countdownSeconds = LOBBY_COUNTDOWN_SEC;
+    for (let i = 0; i < MAX_PLAYERS; i += 1) {
+      join(squadsRoom, `sq-${i}`);
+      expect(seatOf(squads, `sq-${i}`).teamId).toBe(i % 5);
+    }
+    for (let i = 0; i < 10; i += 1) squads.tickRoom(1 / 30);
+    // ADR-006: no seat-count, coverage, or 10-seat auto-start.
+    expect(squads.roomPhase).toBe('waiting');
+    expect(squads.countdownRemaining).toBe(0);
+    expect(squads.world).toBeNull();
+  });
+
+  it('owner start-game enters the 5 s countdown; non-owner start is ignored', async () => {
+    const room = await createRoom({ mode: 'squads', teamCount: 2 });
     const internals = internalsOf(room);
-    internals.minPlayers = 2;
-    internals.countdownSeconds = 5;
-    join(room, 'cd-1');
-    join(room, 'cd-2');
+    expect(internals.countdownSeconds).toBe(LOBBY_COUNTDOWN_SEC);
+    join(room, 'own-1');
+    join(room, 'own-2');
     internals.tickRoom(1 / 30);
     expect(internals.roomPhase).toBe('waiting');
 
+    internals.handleStartGame('own-2');
+    expect(internals.roomPhase).toBe('waiting');
+    expect(internals.countdownRemaining).toBe(0);
+
+    internals.handleStartGame('own-1');
+    expect(internals.roomPhase).toBe('countdown');
+    expect(internals.countdownRemaining).toBe(5);
+    internals.syncState();
+    expect(internals.state.phase).toBe('countdown');
+    expect(internals.state.countdownSecondsLeft).toBe(5);
+  });
+
+  it('countdown is not cancelled by leaves, team changes, or owner transfer, and expiry starts even solo/empty teams', async () => {
+    const room = await createRoom({ mode: 'squads', teamCount: 3 });
+    const internals = internalsOf(room);
+    internals.countdownSeconds = LOBBY_COUNTDOWN_SEC;
+    const clientOwner = join(room, 'cd-1');
+    join(room, 'cd-2');
     join(room, 'cd-3');
     expect(seatOf(internals, 'cd-1').teamId).toBe(0);
     expect(seatOf(internals, 'cd-2').teamId).toBe(1);
     expect(seatOf(internals, 'cd-3').teamId).toBe(2);
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('countdown');
-    expect(internals.countdownRemaining).toBeGreaterThan(0);
 
-    // Enough seats (3) but team 2 loses its only seat: condition breaks.
-    const third = seatOf(internals, 'cd-3');
-    third.teamId = 0;
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
-    expect(internals.countdownRemaining).toBe(0);
-
-    // Restore coverage: countdown starts again.
-    third.teamId = 2;
-    internals.tickRoom(1 / 30);
+    internals.handleStartGame('cd-1');
     expect(internals.roomPhase).toBe('countdown');
 
-    // Fewer than max(minPlayers, teamCount) = 3 seats: condition breaks.
-    internals.seats.delete('cd-3');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
-    expect(internals.countdownRemaining).toBe(0);
-  });
+    // Team changes are allowed during countdown and do not cancel it.
+    internals.handleSelectTeam('cd-2', { teamId: 0 });
+    expect(seatOf(internals, 'cd-2').teamId).toBe(0);
+    expect(internals.roomPhase).toBe('countdown');
 
-  it('squads with 10 seats starts immediately regardless of remaining countdown', async () => {
-    const room = await createRoom({ mode: 'squads', teamCount: 5 });
-    const internals = internalsOf(room);
-    internals.minPlayers = 2;
-    internals.countdownSeconds = 10;
-    for (let i = 0; i < MAX_PLAYERS; i += 1) {
-      join(room, `full-${i}`);
-    }
-    const counts = new Array<number>(5).fill(0);
-    for (let i = 0; i < MAX_PLAYERS; i += 1) {
-      const teamId = seatOf(internals, `full-${i}`).teamId;
-      expect(teamId).toBe(i % 5);
-      if (teamId !== null) counts[teamId] = (counts[teamId] ?? 0) + 1;
-    }
-    expect(counts).toEqual([2, 2, 2, 2, 2]);
-    // First tick enters countdown, second tick sees 10 seats and starts.
-    internals.tickRoom(1 / 30);
-    internals.tickRoom(1 / 30);
+    // Owner drop during countdown transfers ownership but countdown continues.
+    room.onDrop(asClient(clientOwner));
+    expect(internals.seats.has('cd-1')).toBe(false);
+    expect(internals.state.ownerSeatKey).toBe(seatOf(internals, 'cd-2').seatKey);
+    expect(internals.roomPhase).toBe('countdown');
+
+    // Now solo-remaining seat cd-3 moved into one team, leaving Team C empty.
+    internals.handleSelectTeam('cd-3', { teamId: 0 });
+    expect(internals.roomPhase).toBe('countdown');
+
+    // Leave one seat so only a solo player remains with empty teams.
+    const client2 = fakeClient('cd-2');
+    // Find the existing fake client for cd-2 in internals.clients.
+    const liveClient2 =
+      internals.clients.find((client) => client.sessionId === 'cd-2') ??
+      client2;
+    room.onLeave(asClient(liveClient2));
+    expect(internals.seatOrder).toEqual(['cd-3']);
+    expect(internals.roomPhase).toBe('countdown');
+
+    // Expiry starts the match regardless of seat count / empty teams, not at 10.
+    internals.tickRoom(LOBBY_COUNTDOWN_SEC - 0.1);
+    expect(internals.roomPhase).toBe('countdown');
+    internals.tickRoom(0.2);
     expect(internals.roomPhase).toBe('playing');
     expect(internals.world).not.toBeNull();
-  });
-
-  it('keeps FFA on the plain minPlayers threshold', async () => {
-    const room = await createRoom({ mode: 'ffa' });
-    const internals = internalsOf(room);
-    internals.minPlayers = 2;
-    internals.countdownSeconds = 5;
-    join(room, 'ffa-cd-1');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
-    join(room, 'ffa-cd-2');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('countdown');
-    internals.seats.delete('ffa-cd-2');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
-    expect(internals.countdownRemaining).toBe(0);
+    expect(internals.seats.size).toBe(1);
+    internals.syncState();
+    expect(playerSchemaOf(internals, worldPlayerOf(internals, 'cd-3').id).teamId).toBe(0);
   });
 });
 
@@ -1181,10 +1203,21 @@ describe('FEAT-017 verifier: client helpers and static contracts', () => {
     expect(entries.map((entry) => entry.key)).toEqual(['10', '2', '1', '3', '4']);
   });
 
-  it('home markup exposes mode/team-count selectors with ffa, squads, and 2..5 options', () => {
+  it('home has no mode/team-count picker; lobby exposes owner controls, team boxes, and Drop Stone', () => {
     const html = source('../packages/client/index.html');
-    expect(html).toContain('id="home-mode"');
-    expect(html).toContain('id="home-team-count"');
+    expect(html).not.toContain('id="home-mode"');
+    expect(html).not.toContain('id="home-team-count"');
+    for (const id of [
+      'lobby-owner-controls',
+      'lobby-mode',
+      'lobby-team-count',
+      'start-game-button',
+      'lobby-team-boxes',
+      'lobby-players',
+      'drop-stone-button',
+    ]) {
+      expect(html).toContain(`id="${id}"`);
+    }
     expect(html).toMatch(/<option value="ffa">/);
     expect(html).toMatch(/<option value="squads">/);
     for (const teams of ['2', '3', '4', '5']) {
@@ -1192,23 +1225,29 @@ describe('FEAT-017 verifier: client helpers and static contracts', () => {
     }
   });
 
-  it('main.ts create payload carries mode/teamCount and joinOrCreate is confined to TEST_ROOM_NAME', () => {
+  it('main.ts creates with username only, keeps joinOrCreate confined to TEST_ROOM_NAME, and wires ADR-006 lobby UI', () => {
     const main = source('../packages/client/src/main.ts');
     const joinOrCreate = main.match(/joinOrCreate/g) ?? [];
     const testRoom = main.match(/joinOrCreate\(\s*TEST_ROOM_NAME/g) ?? [];
     expect(joinOrCreate.length).toBeGreaterThan(0);
     expect(joinOrCreate.length).toBe(testRoom.length);
-    expect(main).toContain("mode: 'squads'");
-    expect(main).toContain('teamCount: Number(homeTeamCount.value)');
-    expect(main).toContain('mode: \'ffa\'');
+    expect(main).toContain('const createOptions = { username: normalizedUsername };');
+    expect(main).not.toContain('homeMode');
+    expect(main).not.toContain('homeTeamCount');
     expect(main).toContain('client.create(ROOM_NAME, createOptions)');
     // Banner uses winnerTeamId for squads.
     expect(main).toContain('VICTORY — ${name} wins');
     expect(main).toContain('DEFEAT — ${name} wins');
     expect(main).toContain('`${name} wins`');
-    // Lobby label and squad roster formatting.
+    // Lobby label, owner flag, team boxes, and message sends.
     expect(main).toContain('Squads · ${uiState.teamCount} teams');
-    expect(main).toContain('formatSquadSeats(uiState.seatEntries)');
+    expect(main).toContain('groupLobbyTeams(');
+    expect(main).toContain('isRoomOwner(ownSeatKey, uiState.ownerSeatKey)');
+    expect(main).toContain('CLIENT_MESSAGES.ROOM_OPTIONS');
+    expect(main).toContain('CLIENT_MESSAGES.SELECT_TEAM');
+    expect(main).toContain('CLIENT_MESSAGES.START_GAME');
+    expect(main).toContain('CLIENT_MESSAGES.DROP_STONE');
+    expect(main).toContain('shouldShowDropStoneButton(');
     // Minimap draws allies from state.allies with team colours.
     expect(main).toContain('uiState.allies');
     expect(main).toContain('teamColorCss(ally.teamId)');

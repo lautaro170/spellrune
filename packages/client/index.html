@@ -34,6 +34,7 @@
           <span id="stamina-text" class="vital__value">—</span>
         </div>
         <div id="stones" class="stones"></div>
+        <button id="drop-stone-button" class="drop-stone-button" type="button" hidden>Drop Stone</button>
         <p id="spell-label" class="spell-label">Waiting for spawn</p>
       </div>
     </section>
@@ -104,20 +105,6 @@
         <h1>Philosopher's Stone Arena</h1>
         <label class="home-screen__label" for="home-username-input">Username</label>
         <input id="home-username-input" class="username-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Enter username" />
-        <div class="home-screen__mode">
-          <label class="home-screen__label" for="home-mode">Mode</label>
-          <select id="home-mode" class="home-screen__select" aria-label="Game mode">
-            <option value="ffa">Free-for-all</option>
-            <option value="squads">Squads</option>
-          </select>
-          <label class="home-screen__label" for="home-team-count" id="home-team-count-label" hidden>Teams</label>
-          <select id="home-team-count" class="home-screen__select" aria-label="Team count" hidden>
-            <option value="2">2 teams</option>
-            <option value="3">3 teams</option>
-            <option value="4">4 teams</option>
-            <option value="5">5 teams</option>
-          </select>
-        </div>
         <button id="home-create-button" class="lobby-button" type="button">Create room</button>
         <div class="home-screen__row">
           <input id="home-join-code" class="home-screen__code" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code" />
@@ -136,7 +123,27 @@
             <button id="copy-room-code-button" class="lobby-button lobby-button--small" type="button">Copy</button>
           </div>
           <p id="lobby-status" class="lobby-info__status">Free-for-all</p>
+          <div id="lobby-owner-controls" class="lobby-owner-controls" hidden>
+            <label class="lobby-owner-controls__field">
+              <span class="lobby-info__label">Mode</span>
+              <select id="lobby-mode" class="lobby-select" aria-label="Game mode">
+                <option value="ffa">Free-for-all</option>
+                <option value="squads">Squads</option>
+              </select>
+            </label>
+            <label class="lobby-owner-controls__field" id="lobby-team-count-label" hidden>
+              <span class="lobby-info__label">Teams</span>
+              <select id="lobby-team-count" class="lobby-select" aria-label="Team count">
+                <option value="2">2 teams</option>
+                <option value="3">3 teams</option>
+                <option value="4">4 teams</option>
+                <option value="5">5 teams</option>
+              </select>
+            </label>
+            <button id="start-game-button" class="lobby-button lobby-button--small" type="button">Start Game</button>
+          </div>
           <ul id="lobby-players" class="lobby-info__players"></ul>
+          <div id="lobby-team-boxes" class="lobby-team-boxes" hidden></div>
         </div>
         <div class="overlay__grid">
           <div class="overlay__side">

@@ -68,6 +68,14 @@ roomA.onMessage('welcome', () => undefined);
 const roomB = await clientB.joinById(roomA.roomId, { username: 'B' });
 roomB.onMessage('welcome', () => undefined);
 
+// Arena has no auto-countdown: the creator (roomA) is the owner and must start
+// the match once every expected client is seated.
+await waitFor(
+  () => roomA.state !== undefined && roomA.state.connectedPlayers >= 2,
+  10_000,
+  'both seats connected',
+);
+roomA.send(CLIENT_MESSAGES.START_GAME, {});
 await waitFor(
   () => roomA.state !== undefined && roomA.state.phase === 'playing',
   20_000,

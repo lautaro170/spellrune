@@ -7,6 +7,7 @@ import {
   getRuneTooltip,
   getSpellTooltip,
   positionTooltip,
+  shouldShowDropStoneButton,
   type HoverableDrop,
 } from './hud.js';
 
@@ -134,6 +135,51 @@ describe('findHoveredGroundRune', () => {
     expect(findHoveredGroundRune(mixed, { x: 0, y: 0 })?.runeId).toBe(
       'hawk-eye',
     );
+  });
+});
+
+describe('shouldShowDropStoneButton', () => {
+  const carrier = { spawned: true, alive: true, stonesMask: 0b101 };
+
+  it('shows only for a live spawned Stone carrier in playing or overtime', () => {
+    expect(shouldShowDropStoneButton(false, 'playing', carrier)).toBe(true);
+    expect(shouldShowDropStoneButton(false, 'overtime', carrier)).toBe(true);
+    expect(shouldShowDropStoneButton(false, 'waiting', carrier)).toBe(false);
+    expect(shouldShowDropStoneButton(false, 'countdown', carrier)).toBe(false);
+    expect(shouldShowDropStoneButton(false, 'ended', carrier)).toBe(false);
+  });
+
+  it('hides in test mode and without a spawned alive Stone carrier', () => {
+    expect(shouldShowDropStoneButton(true, 'playing', carrier)).toBe(false);
+    expect(shouldShowDropStoneButton(false, 'playing', null)).toBe(false);
+    expect(
+      shouldShowDropStoneButton(false, 'playing', {
+        spawned: false,
+        alive: true,
+        stonesMask: 0b001,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowDropStoneButton(false, 'playing', {
+        spawned: true,
+        alive: false,
+        stonesMask: 0b001,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowDropStoneButton(false, 'playing', {
+        spawned: true,
+        alive: true,
+        stonesMask: 0,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowDropStoneButton(false, 'playing', {
+        spawned: true,
+        alive: true,
+        stonesMask: 0b1000,
+      }),
+    ).toBe(false);
   });
 });
 

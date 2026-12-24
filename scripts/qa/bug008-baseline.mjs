@@ -7,8 +7,9 @@
  *   node scripts/qa/bug008-baseline.mjs --room arena --clients 8 --casts 20
  *
  * Env: SERVER_URL (default ws://127.0.0.1:2567)
- * For --room arena start the server with ARENA_MIN_PLAYERS=<clients> and
- * ARENA_COUNTDOWN_SECONDS=0.5.
+ * For --room arena the first client creates the room (owner) and sends
+ * START_GAME once all --clients are seated; ARENA_MIN_PLAYERS is no longer
+ * used. ARENA_COUNTDOWN_SECONDS=0.5 keeps runs quick.
  */
 import { Client } from '@colyseus/sdk';
 import {
@@ -138,6 +139,14 @@ try {
     });
     await sleep(100);
   } else {
+    // Arena has no auto-countdown: the creator (clients[0]) is the owner and
+    // starts the match once every expected client is seated.
+    await waitFor(
+      () => room.state !== undefined && room.state.connectedPlayers >= CLIENTS,
+      10000,
+      'all arena seats connected',
+    );
+    room.send(CLIENT_MESSAGES.START_GAME, {});
     // Wait for the match to start, then spawn every client.
     await waitFor(() => room.state?.phase === 'playing', 15000, 'arena playing phase');
     for (const r of clients) {

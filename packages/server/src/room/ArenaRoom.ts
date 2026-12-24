@@ -7,7 +7,6 @@ import {
   LOBBY_COUNTDOWN_SEC,
   MATCH_STANDARD_PHASE_SEC,
   MAX_PLAYERS,
-  MIN_PLAYERS,
   RECONNECT_WINDOW_SEC,
   RESULT_HOLD_SEC,
   ROOM_CODE_ALPHABET,
@@ -19,9 +18,13 @@ import {
   STONE_IDS,
   TEST_ROOM_CONFIG,
   TEST_ROOM_NAME,
+  isValidDropStoneMessage,
   isValidRoomMode,
+  isValidSelectTeamMessage,
+  isValidStartGameMessage,
   isValidTeamCount,
   isValidTestRunesMessage,
+  sanitizeRoomOptionsMessage,
   sanitizeUsername,
   type LmbSpellId,
   type RmbSpellId,
@@ -84,11 +87,6 @@ interface SeatBinding {
   teamId: number | null;
 }
 
-function clampInteger(value: number, min: number, max: number, fallback: number): number {
-  if (!Number.isFinite(value)) return fallback;
-  return Math.min(max, Math.max(min, Math.round(value)));
-}
-
 function parseRoomOptions(raw: unknown): { mode: RoomMode; teamCount: number } {
   if (raw === undefined || raw === null) {
     return { mode: 'ffa', teamCount: 0 };
@@ -135,8 +133,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private teamCount = 0;
   private countdownRemaining = 0;
   private resultHoldRemaining = 0;
-  private readonly minPlayers: number;
   private readonly countdownSeconds: number;
+  private ownerSessionId: string | null = null;
 
   private readonly seats = new Map<string, SeatBinding>();
   private readonly seatOrder: string[] = [];
@@ -158,13 +156,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   constructor() {
     super();
-    const devDefaultMin = process.env.NODE_ENV === 'production' ? MIN_PLAYERS : 2;
-    this.minPlayers = clampInteger(
-      Number(process.env.ARENA_MIN_PLAYERS ?? devDefaultMin),
-      1,
-      MAX_PLAYERS,
-      devDefaultMin,
-    );
     this.countdownSeconds = Math.max(
       0,
       Number(process.env.ARENA_COUNTDOWN_SECONDS ?? LOBBY_COUNTDOWN_SEC) || 0,
@@ -222,6 +213,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.ascensionHolderId = -1;
     this.state.ascensionEndsAt = 0;
     this.state.archonWarning = false;
+    this.state.ownerSeatKey = '';
     this.state.tick = 0;
     this.state.simulationTime = 0;
 
@@ -250,6 +242,22 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     });
     this.onMessage(CLIENT_MESSAGES.TEST_RUNES, (client, raw: unknown) => {
       this.handleTestRunes(client.sessionId, raw);
+    });
+    this.onMessage(CLIENT_MESSAGES.ROOM_OPTIONS, (client, raw: unknown) => {
+      this.handleRoomOptions(client.sessionId, raw);
+    });
+    this.onMessage(CLIENT_MESSAGES.SELECT_TEAM, (client, raw: unknown) => {
+      this.handleSelectTeam(client.sessionId, raw);
+    });
+    this.onMessage(CLIENT_MESSAGES.START_GAME, (client, raw: unknown) => {
+      if (isValidStartGameMessage(raw)) {
+        this.handleStartGame(client.sessionId);
+      }
+    });
+    this.onMessage(CLIENT_MESSAGES.DROP_STONE, (client, raw: unknown) => {
+      if (isValidDropStoneMessage(raw)) {
+        this.handleDropStone(client.sessionId);
+      }
     });
 
     this.setFixedTimestep((context) => {
@@ -328,6 +336,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     };
     this.seats.set(client.sessionId, seat);
     this.seatOrder.push(client.sessionId);
+    this.ensureOwner();
     if (
       (this.roomPhase === 'playing' || this.roomPhase === 'overtime') &&
       this.world !== null &&
@@ -428,6 +437,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     seat.dropped = false;
+    this.ensureOwner();
     client.view = seat.view;
     if (this.world !== null && seat.playerId !== null) {
       this.world.reconnectPlayer(seat.playerId);
@@ -460,6 +470,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     }
 
     seat.dropped = true;
+    this.ensureOwner();
     const playerId = seat.playerId;
     if (playerId !== null) {
       this.world?.disconnectPlayer(playerId);
@@ -537,13 +548,15 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   private sendWelcome(client: Client): void {
+    const seat = this.seats.get(client.sessionId);
     const welcome: WelcomeMessage = {
       sessionId: client.sessionId,
       roomId: this.roomId,
       simulationTickHz: SIM_TICK_HZ,
-      seated: this.seats.has(client.sessionId),
+      seated: seat !== undefined,
       mode: this.mode,
       teamCount: this.teamCount,
+      seatKey: seat?.seatKey ?? '',
     };
     client.send(SERVER_MESSAGES.WELCOME, welcome);
   }
@@ -714,6 +727,104 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     world.revivePlayer(player.id);
   }
 
+  /** Owner-only lobby settings; applies mode/teamCount and reconciles teams. */
+  private handleRoomOptions(sessionId: string, raw: unknown): void {
+    if (this.testMode) {
+      return;
+    }
+    if (sessionId !== this.ownerSessionId) {
+      return;
+    }
+    if (this.roomPhase !== 'waiting') {
+      return;
+    }
+    const options = sanitizeRoomOptionsMessage(raw);
+    if (options === null) {
+      return;
+    }
+    this.mode = options.mode;
+    this.teamCount = options.teamCount;
+    this.state.mode = options.mode;
+    this.state.teamCount = options.teamCount;
+    this.reconcileTeams();
+    this.syncState();
+  }
+
+  /** Any seated connected player may switch Squads teams in lobby/countdown. */
+  private handleSelectTeam(sessionId: string, raw: unknown): void {
+    if (this.testMode) {
+      return;
+    }
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped) {
+      return;
+    }
+    if (this.mode !== 'squads' || this.teamCount < 2) {
+      return;
+    }
+    if (this.roomPhase !== 'waiting' && this.roomPhase !== 'countdown') {
+      return;
+    }
+    if (!isValidSelectTeamMessage(raw)) {
+      return;
+    }
+    const teamId = raw.teamId;
+    if (teamId >= this.teamCount) {
+      return;
+    }
+    if (seat.teamId === teamId) {
+      return;
+    }
+    seat.teamId = teamId;
+    this.syncState();
+  }
+
+  /** Owner-only lobby start: enters the countdown (or starts immediately). */
+  private handleStartGame(sessionId: string): void {
+    if (this.testMode) {
+      return;
+    }
+    if (sessionId !== this.ownerSessionId) {
+      return;
+    }
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped) {
+      return;
+    }
+    if (this.roomPhase !== 'waiting') {
+      return;
+    }
+    this.startCountdown();
+  }
+
+  /** Voluntary drop of all carried Stone pieces during a live match. */
+  private handleDropStone(sessionId: string): void {
+    if (this.testMode) {
+      return;
+    }
+    const seat = this.seats.get(sessionId);
+    if (seat === undefined || seat.dropped || seat.playerId === null) {
+      return;
+    }
+    if (this.roomPhase !== 'playing' && this.roomPhase !== 'overtime') {
+      return;
+    }
+    const world = this.world;
+    if (world === null || world.matchEnded) {
+      return;
+    }
+    const player = world.players.get(seat.playerId);
+    if (
+      player === undefined ||
+      !player.connected ||
+      !player.alive ||
+      !player.spawned
+    ) {
+      return;
+    }
+    world.dropCarriedStonesVoluntary(player.id);
+  }
+
   /** Test room: steps the world, keeps the dummy passive and resets it on death. */
   private tickTestRoom(dt: number): void {
     const world = this.world;
@@ -769,23 +880,12 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     if (this.roomPhase === 'waiting') {
-      if (this.meetsStartCondition()) {
-        this.startCountdown();
-      }
       return;
     }
 
     if (this.roomPhase === 'countdown') {
-      if (!this.meetsStartCondition()) {
-        this.roomPhase = 'waiting';
-        this.countdownRemaining = 0;
-        return;
-      }
       this.countdownRemaining -= dt;
-      if (
-        this.seats.size >= MAX_PLAYERS ||
-        this.countdownRemaining <= 1e-9
-      ) {
+      if (this.countdownRemaining <= 1e-9) {
         this.startMatch();
       }
       return;
@@ -908,6 +1008,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       seat.playerId = null;
       seat.dropped = false;
     }
+    this.ensureOwner();
     for (const client of this.clients) {
       const seat = this.seats.get(client.sessionId);
       if (seat === undefined) {
@@ -940,6 +1041,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.seatOrder.splice(orderIndex, 1);
     }
     seat.view.dispose();
+    this.ensureOwner();
     this.evaluateEndAfterRemoval();
     this.syncState();
   }
@@ -966,6 +1068,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.seatOrder.splice(orderIndex, 1);
     }
     seat.view.dispose();
+    this.ensureOwner();
     this.evaluateEndAfterRemoval();
     this.syncState();
   }
@@ -1118,28 +1221,68 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   /**
-   * Squads starts once the seats reach `max(minPlayers, teamCount)` and every
-   * team has at least one seat; FFA keeps the plain min-players threshold.
+   * Keeps the current owner while their seat exists and is not dropped;
+   * otherwise transfers ownership to the earliest still-connected seat in
+   * `seatOrder`, or clears it when no connected seat remains.
    */
-  private meetsStartCondition(): boolean {
-    const required = Math.max(this.minPlayers, this.teamCount);
-    if (this.seats.size < required) {
-      return false;
+  private ensureOwner(): void {
+    const current = this.ownerSessionId;
+    if (current !== null) {
+      const currentSeat = this.seats.get(current);
+      if (currentSeat !== undefined && !currentSeat.dropped) {
+        return;
+      }
     }
+    this.ownerSessionId = null;
+    for (const sessionId of this.seatOrder) {
+      const seat = this.seats.get(sessionId);
+      if (seat !== undefined && !seat.dropped) {
+        this.ownerSessionId = sessionId;
+        return;
+      }
+    }
+  }
+
+  /**
+   * Reconcilies seat teams after an owner mode/teamCount change (waiting
+   * phase): FFA clears all teams; Squads keeps still-valid teams and
+   * auto-balances the rest to the fewest-populated team (ties lowest index)
+   * in deterministic seatOrder order.
+   */
+  private reconcileTeams(): void {
     if (this.mode !== 'squads' || this.teamCount < 2) {
-      return true;
+      for (const seat of this.seats.values()) {
+        seat.teamId = null;
+      }
+      return;
     }
-    const covered = new Set<number>();
-    for (const seat of this.seats.values()) {
+    const counts = new Array<number>(this.teamCount).fill(0);
+    const unassigned: SeatBinding[] = [];
+    for (const sessionId of this.seatOrder) {
+      const seat = this.seats.get(sessionId);
+      if (seat === undefined) {
+        continue;
+      }
       if (
         seat.teamId !== null &&
         seat.teamId >= 0 &&
         seat.teamId < this.teamCount
       ) {
-        covered.add(seat.teamId);
+        counts[seat.teamId] = (counts[seat.teamId] ?? 0) + 1;
+      } else {
+        unassigned.push(seat);
       }
     }
-    return covered.size >= this.teamCount;
+    for (const seat of unassigned) {
+      let best = 0;
+      for (let team = 1; team < this.teamCount; team += 1) {
+        if ((counts[team] ?? 0) < (counts[best] ?? 0)) {
+          best = team;
+        }
+      }
+      seat.teamId = best;
+      counts[best] = (counts[best] ?? 0) + 1;
+    }
   }
 
   private syncLobbySeats(): void {
@@ -1177,6 +1320,11 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private syncState(): void {
     this.state.connectedPlayers = this.seats.size;
     this.syncLobbySeats();
+    const ownerSeat =
+      this.ownerSessionId !== null
+        ? this.seats.get(this.ownerSessionId)
+        : undefined;
+    this.state.ownerSeatKey = ownerSeat?.seatKey ?? '';
     const world = this.world;
 
     if (world === null) {

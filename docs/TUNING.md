@@ -22,10 +22,10 @@ Units: seconds (s), world units (u), radians (rad), fractions of the relevant ma
 | `CLIENT_INPUT_HZ` | 30 | [PLAN] | One `InputFrame` per client per tick. |
 | `INPUT_QUEUE_MAX_FRAMES` | 4 | [GUESS] | Per-player queue; overflow merges into newest frame (RULES D17). |
 | `INTERPOLATION_BUFFER_SEC` | 0.10 | [PLAN] | Remote entities/projectiles, tick-stamped snapshots. |
-| `MIN_PLAYERS` | 8 | [CODE] | Seated players needed to start countdown. |
-| `MAX_PLAYERS` | 10 | [CODE] | Seated cap; reaching it starts the match immediately. |
-| `MAX_SPECTATORS` | 20 | [GUESS] | Separate from seats; spectators are not counted in `MAX_PLAYERS`. |
-| `LOBBY_COUNTDOWN_SEC` | 10 | [CODE] | Cancels if live seats fall below 8. |
+| `MIN_PLAYERS` | — (removed) | ADR-006, RULES §8.1 | No seat minimum gates the match; the owner starts it. `ARENA_MIN_PLAYERS` is no longer read. |
+| `MAX_PLAYERS` | 10 | [CODE] | Seated cap; auto-locks the room, no auto-start at capacity. |
+| `MAX_SPECTATORS` | — (removed) | ADR-005 | Spectators removed; every client is a seat. |
+| `LOBBY_COUNTDOWN_SEC` | 5 | [CODE] | Owner-started countdown (`start-game`); runs to expiry regardless of seats/teams; env `ARENA_COUNTDOWN_SECONDS` override for tests. |
 | `RECONNECT_WINDOW_SEC` | 60 | [CODE] | Reserved seat; expiry eliminates. |
 | `RESULT_HOLD_SEC` | 20 | [CODE] | Ended phase before rematch resets to `waiting`. |
 | `MATCH_STANDARD_PHASE_SEC` | 600 | [CODE] | 10:00; Overtime starts at match time ≥ 600. |

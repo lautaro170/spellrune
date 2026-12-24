@@ -23,12 +23,16 @@ import {
   normalizeRoomCode,
   sanitizeUsername,
   sanitizeUsernameInput,
+  type DropStoneMessage,
   type InputFrame,
   type LoadoutMessage,
   type LmbSpellId,
   type ReviveMessage,
   type RmbSpellId,
+  type RoomOptionsMessage,
   type RuneId,
+  type SelectTeamMessage,
+  type StartGameMessage,
   type TestRunesMessage,
   type UsernameMessage,
   type WelcomeMessage,
@@ -57,6 +61,7 @@ import {
   getRuneTooltip,
   getSpellTooltip,
   positionTooltip,
+  shouldShowDropStoneButton,
   type CooldownInfo,
   type Point,
   type TooltipInfo,
@@ -64,10 +69,12 @@ import {
 import {
   INVALID_ROOM_CODE_ERROR,
   formatLobbySeats,
-  formatSquadSeats,
+  groupLobbyTeams,
+  isRoomOwner,
   lobbyStatusText,
   mapJoinError,
   type LobbySeatEntry,
+  type LobbyTeamBox,
 } from './ui/lobby.js';
 import { parseClientRoute } from './ui/route.js';
 import { teamColorCss, teamLabel } from './ui/teams.js';
@@ -163,6 +170,7 @@ interface UiState {
   ascensionEndsAt: number;
   archonWarning: boolean;
   mode: string;
+  ownerSeatKey: string;
   seatEntries: LobbySeatEntry[];
   winnerTeamId: number;
   teamCount: number;
@@ -210,6 +218,20 @@ async function bootstrap(): Promise<void> {
   );
   const lobbyStatus = requireElement<HTMLElement>('#lobby-status');
   const lobbyPlayers = requireElement<HTMLElement>('#lobby-players');
+  const lobbyOwnerControls = requireElement<HTMLElement>(
+    '#lobby-owner-controls',
+  );
+  const lobbyMode = requireElement<HTMLSelectElement>('#lobby-mode');
+  const lobbyTeamCountLabel = requireElement<HTMLElement>(
+    '#lobby-team-count-label',
+  );
+  const lobbyTeamCount =
+    requireElement<HTMLSelectElement>('#lobby-team-count');
+  const startGameButton =
+    requireElement<HTMLButtonElement>('#start-game-button');
+  const lobbyTeamBoxes = requireElement<HTMLElement>('#lobby-team-boxes');
+  const dropStoneButton =
+    requireElement<HTMLButtonElement>('#drop-stone-button');
   const leaveRoomButton =
     requireElement<HTMLButtonElement>('#leave-room-button');
   const usernameInput = requireElement<HTMLInputElement>('#username-input');
@@ -394,6 +416,7 @@ async function bootstrap(): Promise<void> {
 
   preventPointerFocus(lmbBox);
   preventPointerFocus(rmbBox);
+  preventPointerFocus(dropStoneButton);
   bindTooltipTarget(lmbBox, () => {
     const spellId = lmbBox.dataset.spellId;
     return spellId === undefined ? null : getSpellTooltip(spellId);
@@ -576,6 +599,7 @@ async function bootstrap(): Promise<void> {
     ascensionEndsAt: 0,
     archonWarning: false,
     mode: 'ffa',
+    ownerSeatKey: '',
     seatEntries: [],
     winnerTeamId: -1,
     teamCount: 0,
@@ -588,6 +612,7 @@ async function bootstrap(): Promise<void> {
   let connected = true;
   let predictor: LocalPredictor | null = null;
   let localKey: string | null = null;
+  let ownSeatKey: string | null = null;
   let latestLocal: ClientPlayerState | null = null;
   let lastStateWallMs = performance.now();
   let inputSeq = 0;
@@ -771,6 +796,8 @@ async function bootstrap(): Promise<void> {
 
   room.onMessage(SERVER_MESSAGES.WELCOME, (message: WelcomeMessage) => {
     isSeated = message.seated;
+    const seatKey = message.seatKey;
+    ownSeatKey = typeof seatKey === 'string' && seatKey !== '' ? seatKey : null;
     console.info(
       `Connected to room ${message.roomId} at ${message.simulationTickHz} Hz`,
     );
@@ -781,6 +808,74 @@ async function bootstrap(): Promise<void> {
     updateOverlay(latestLocal);
   });
   room.onMessage('*', () => undefined);
+
+  function sendRoomOptions(mode: 'ffa' | 'squads', teamCount?: number): void {
+    if (!connected || testMode) return;
+    if (uiState.phase !== 'waiting') return;
+    if (!isRoomOwner(ownSeatKey, uiState.ownerSeatKey)) return;
+    const message: RoomOptionsMessage =
+      mode === 'squads'
+        ? { mode: 'squads', teamCount: teamCount ?? 2 }
+        : { mode: 'ffa' };
+    room.send(CLIENT_MESSAGES.ROOM_OPTIONS, message);
+  }
+
+  function sendSelectTeam(teamId: number): void {
+    if (!connected || testMode) return;
+    const message: SelectTeamMessage = { teamId };
+    room.send(CLIENT_MESSAGES.SELECT_TEAM, message);
+  }
+
+  function sendStartGame(): void {
+    if (!connected || testMode) return;
+    const message: StartGameMessage = {};
+    room.send(CLIENT_MESSAGES.START_GAME, message);
+  }
+
+  function sendDropStone(): void {
+    if (!connected || testMode) return;
+    const message: DropStoneMessage = {};
+    room.send(CLIENT_MESSAGES.DROP_STONE, message);
+  }
+
+  lobbyMode.addEventListener('change', () => {
+    const value = lobbyMode.value;
+    if (value === 'squads') {
+      const current =
+        uiState.teamCount >= 2 && uiState.teamCount <= 5
+          ? uiState.teamCount
+          : 2;
+      sendRoomOptions('squads', current);
+    } else if (value === 'ffa') {
+      sendRoomOptions('ffa');
+    } else {
+      lobbyMode.value = uiState.mode === 'squads' ? 'squads' : 'ffa';
+    }
+  });
+
+  lobbyTeamCount.addEventListener('change', () => {
+    const teamCount = Number(lobbyTeamCount.value);
+    if (Number.isInteger(teamCount) && teamCount >= 2 && teamCount <= 5) {
+      sendRoomOptions('squads', teamCount);
+    } else {
+      const fallback =
+        uiState.teamCount >= 2 && uiState.teamCount <= 5
+          ? uiState.teamCount
+          : 2;
+      lobbyTeamCount.value = String(fallback);
+    }
+  });
+
+  startGameButton.addEventListener('click', () => {
+    if (startGameButton.disabled) return;
+    startGameButton.disabled = true;
+    sendStartGame();
+  });
+
+  dropStoneButton.addEventListener('click', () => {
+    if (dropStoneButton.hidden || dropStoneButton.disabled) return;
+    sendDropStone();
+  });
   // The server defers `welcome` to the next fixed tick, but the handshake may
   // complete before these handlers are registered; prime identity and loadout
   // directly so seating never depends on that message (duplicate sends are
@@ -997,25 +1092,133 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  function renderLobbyTeamBoxes(boxes: readonly LobbyTeamBox[]): void {
+    lobbyTeamBoxes.replaceChildren(
+      ...boxes.map((box) => {
+        const boxElement = document.createElement('div');
+        boxElement.className = 'team-box';
+        boxElement.dataset.teamId = String(box.teamId);
+        const color = teamColorCss(box.teamId);
+        if (color !== '') {
+          boxElement.style.setProperty('--team-color', color);
+        }
+        const own = box.members.some((member) => member.isOwn);
+        boxElement.classList.toggle('team-box--own', own);
+        const heading = document.createElement('div');
+        heading.className = 'team-box__heading';
+        const title = document.createElement('span');
+        title.className = 'team-box__title';
+        title.textContent = box.label;
+        heading.appendChild(title);
+        boxElement.appendChild(heading);
+        const list = document.createElement('ul');
+        list.className = 'team-box__players';
+        if (box.members.length === 0) {
+          const empty = document.createElement('li');
+          empty.className = 'team-box__empty';
+          empty.textContent = 'No players';
+          list.appendChild(empty);
+        } else {
+          for (const member of box.members) {
+            const item = document.createElement('li');
+            item.className = 'team-box__player';
+            item.textContent = member.isOwner
+              ? `${member.name} (Owner)`
+              : member.name;
+            list.appendChild(item);
+          }
+        }
+        boxElement.appendChild(list);
+        const joinButton = document.createElement('button');
+        joinButton.type = 'button';
+        joinButton.className =
+          'lobby-button lobby-button--small team-box__join';
+        joinButton.dataset.teamId = String(box.teamId);
+        if (own) {
+          joinButton.disabled = true;
+          joinButton.textContent = 'Your team';
+        } else {
+          joinButton.textContent = 'Join';
+        }
+        joinButton.addEventListener('click', () => {
+          if (joinButton.disabled) return;
+          sendSelectTeam(box.teamId);
+        });
+        boxElement.appendChild(joinButton);
+        return boxElement;
+      }),
+    );
+  }
+
   function updateLobbyInfo(): void {
     const show =
       !testMode && (uiState.phase === 'waiting' || uiState.phase === 'countdown');
     lobbyInfo.hidden = !show;
-    if (!show) return;
+    if (!show) {
+      lobbyOwnerControls.hidden = true;
+      return;
+    }
     const code = room.roomId;
     if (lobbyRoomCode.textContent !== code) lobbyRoomCode.textContent = code;
-    const squads = uiState.mode === 'squads';
+    const owner = isRoomOwner(ownSeatKey, uiState.ownerSeatKey);
+    const canControl = owner && uiState.phase === 'waiting';
+    lobbyOwnerControls.hidden = !canControl;
+    if (canControl) {
+      const modeValue = uiState.mode === 'squads' ? 'squads' : 'ffa';
+      if (
+        document.activeElement !== lobbyMode &&
+        lobbyMode.value !== modeValue
+      ) {
+        lobbyMode.value = modeValue;
+      }
+      const squadsControls = uiState.mode === 'squads';
+      lobbyTeamCountLabel.hidden = !squadsControls;
+      const teamCountValue =
+        uiState.teamCount >= 2 && uiState.teamCount <= 5
+          ? String(uiState.teamCount)
+          : '2';
+      if (
+        document.activeElement !== lobbyTeamCount &&
+        lobbyTeamCount.value !== teamCountValue
+      ) {
+        lobbyTeamCount.value = teamCountValue;
+      }
+      startGameButton.disabled = false;
+    }
+    const squads = uiState.mode === 'squads' && uiState.teamCount >= 2;
+    lobbyPlayers.hidden = squads;
+    lobbyTeamBoxes.hidden = !squads;
     const modeLabel = squads
-      ? uiState.teamCount > 0
-        ? `Squads · ${uiState.teamCount} teams`
-        : 'Squads'
+      ? `Squads · ${uiState.teamCount} teams`
       : 'Free-for-all';
     const status = `${modeLabel} · ${lobbyStatusText(uiState.phase, uiState.connectedPlayers, uiState.countdownSecondsLeft)}`;
     if (lobbyStatus.textContent !== status) lobbyStatus.textContent = status;
-    const labels = squads
-      ? formatSquadSeats(uiState.seatEntries)
-      : formatLobbySeats(uiState.seatEntries);
-    const signature = labels.join('\u0000');
+    if (squads) {
+      const boxes = groupLobbyTeams(
+        uiState.seatEntries,
+        uiState.teamCount,
+        uiState.ownerSeatKey,
+        ownSeatKey,
+      );
+      const signature = `squads:${uiState.teamCount}:${uiState.ownerSeatKey}:${boxes
+        .map(
+          (box) =>
+            `${box.teamId}[${box.members
+              .map(
+                (member) =>
+                  `${member.key}:${member.name}:${member.isOwner ? 'o' : ''}:${member.isOwn ? 's' : ''}`,
+              )
+              .join(',')}]`,
+        )
+        .join('|')}`;
+      if (signature !== lastLobbySignature) {
+        lastLobbySignature = signature;
+        renderLobbyTeamBoxes(boxes);
+      }
+      return;
+    }
+    const labels = formatLobbySeats(uiState.seatEntries, uiState.ownerSeatKey);
+    const signature = `ffa:${uiState.ownerSeatKey}:${labels.join('\u0000')}`;
     if (signature !== lastLobbySignature) {
       lastLobbySignature = signature;
       lobbyPlayers.replaceChildren(
@@ -1029,7 +1232,16 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  function updateDropStoneButton(player: ClientPlayerState | null): void {
+    dropStoneButton.hidden = !shouldShowDropStoneButton(
+      testMode,
+      uiState.phase,
+      player,
+    );
+  }
+
   function updateOverlay(player: ClientPlayerState | null): void {
+    updateDropStoneButton(player);
     updateLobbyInfo();
     let visible = false;
     if (isSeated) {
@@ -1119,6 +1331,7 @@ async function bootstrap(): Promise<void> {
     uiState.ascensionEndsAt = state.ascensionEndsAt;
     uiState.archonWarning = state.archonWarning;
     uiState.mode = state.mode ?? 'ffa';
+    uiState.ownerSeatKey = state.ownerSeatKey ?? '';
     uiState.winnerTeamId = state.winnerTeamId ?? -1;
     uiState.teamCount = state.teamCount ?? 0;
     const seatEntries: LobbySeatEntry[] = [];
@@ -1547,19 +1760,6 @@ async function bootstrap(): Promise<void> {
   const homeJoinButton =
     requireElement<HTMLButtonElement>('#home-join-button');
   const homeError = requireElement<HTMLParagraphElement>('#home-error');
-  const homeMode = requireElement<HTMLSelectElement>('#home-mode');
-  const homeTeamCount =
-    requireElement<HTMLSelectElement>('#home-team-count');
-  const homeTeamCountLabel =
-    requireElement<HTMLElement>('#home-team-count-label');
-
-  const syncHomeModeVisibility = (): void => {
-    const squads = homeMode.value === 'squads';
-    homeTeamCount.hidden = !squads;
-    homeTeamCountLabel.hidden = !squads;
-  };
-  homeMode.addEventListener('change', syncHomeModeVisibility);
-  syncHomeModeVisibility();
 
   homeScreen.hidden = false;
   statusElement.textContent = 'Choose create or join a room';
@@ -1617,14 +1817,7 @@ async function bootstrap(): Promise<void> {
     homeJoinButton.disabled = true;
     statusElement.textContent = 'Connecting…';
     try {
-      const createOptions =
-        homeMode.value === 'squads'
-          ? {
-              mode: 'squads',
-              teamCount: Number(homeTeamCount.value),
-              username: normalizedUsername,
-            }
-          : { mode: 'ffa', username: normalizedUsername };
+      const createOptions = { username: normalizedUsername };
       const renderer = await getRenderer();
       const room =
         joinCode === null

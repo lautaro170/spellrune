@@ -62,7 +62,6 @@ interface RoomInternals {
   clients: FakeClient[];
   playerSchemas: Map<number, PlayerSchema>;
   allowReconnection: ReturnType<typeof vi.fn>;
-  minPlayers: number;
   handleLoadout(sessionId: string, raw: unknown): void;
   handleUsername(sessionId: string, raw: unknown): void;
   handleRevive(sessionId: string): void;
@@ -217,8 +216,11 @@ describe('FEAT-016 verifier: room code and options', () => {
         seated: true,
         mode: 'ffa',
         teamCount: 0,
+        seatKey: seat.seatKey,
       }),
     );
+    // ADR-006: the welcome's own seat key is the public roster key, not the session.
+    expect(seat.seatKey).not.toBe(client.sessionId);
     const json = JSON.stringify(internals.state.toJSON());
     expect(json).not.toContain(client.sessionId);
     expect(json).toContain('Ada');
@@ -727,12 +729,13 @@ describe('FEAT-016 verifier: rematch (BUG-002)', () => {
     expect(internals.world).toBeNull();
     expect(internals.state.winnerId).toBe(-1);
 
-    // With only one connected seat (minPlayers 2 in dev/test), countdown does not start.
-    const minPlayers = internals.minPlayers;
-    if (minPlayers > 1) {
-      internals.syncState();
-      expect(internals.state.phase).toBe('waiting');
-    }
+    // ADR-006: there is no automatic countdown based on seat count; after a
+    // rematch the room stays in `waiting` with one connected seat until the
+    // owner starts it (or here, startMatch is invoked directly).
+    internals.syncState();
+    expect(internals.state.phase).toBe('waiting');
+    expect(internals.state.countdownSecondsLeft).toBe(0);
+    expect(internals.world).toBeNull();
 
     joinSeated(room, fakeClient('rm2-C'), 'Cy');
     internals.startMatch();
@@ -968,7 +971,7 @@ describe('FEAT-016 verifier: leave vs drop (BUG-003)', () => {
     expect(internals.state.connectedPlayers).toBe(2);
     expect(clientA.send).toHaveBeenCalledWith(
       SERVER_MESSAGES.WELCOME,
-      expect.objectContaining({ seated: true, mode: 'ffa' }),
+      expect.objectContaining({ seated: true, mode: 'ffa', seatKey: keyA }),
     );
     assertRosterMatchesSeats(internals);
 
@@ -1285,7 +1288,9 @@ describe('FEAT-016 verifier: client helpers and markup', () => {
       ]),
     ).toEqual(['One', 'Two', 'Ten']);
 
-    expect(lobbyStatusText('waiting', 2, 0)).toBe('Waiting for players (2/10)');
+    expect(lobbyStatusText('waiting', 2, 0)).toBe(
+      'Waiting for owner to start (2/10)',
+    );
     expect(lobbyStatusText('countdown', 4, 0.2)).toBe('Starting in 1s (4/10)');
     expect(lobbyStatusText('countdown', 4, 0)).toBe('Starting in 0s (4/10)');
     expect(lobbyStatusText('ended', 4, 0)).toBe('Match ended');

@@ -254,6 +254,8 @@ function asClient(client: FakeClient): Client {
 
 interface RoomInternals {
   clients: FakeClient[];
+  seats: Map<string, { seatKey: string }>;
+  state: { seats: Map<string, unknown> };
   flushPendingWelcomes(): void;
 }
 
@@ -331,11 +333,19 @@ describe('BUG-010 welcome deferral', () => {
     expect(welcome.mode).toBe('ffa');
     expect(welcome.teamCount).toBe(0);
     expect(typeof welcome.simulationTickHz).toBe('number');
+    // ADR-006: welcome carries the recipient's own lobby seat key, which must
+    // match the seat's roster key and never be the sessionId.
+    const seat = internals.seats.get('sess-welcome-a');
+    if (seat === undefined) throw new Error('expected seat');
+    expect(welcome.seatKey).toBe(seat.seatKey);
+    expect(welcome.seatKey).not.toBe('sess-welcome-a');
+    expect(internals.state.seats.has(seat.seatKey)).toBe(true);
     // Exact protocol payload keys (WelcomeMessage): no extra sessionId-derived
     // fields beyond the protocol's own sessionId field.
     expect(Object.keys(welcome).sort()).toEqual([
       'mode',
       'roomId',
+      'seatKey',
       'seated',
       'sessionId',
       'simulationTickHz',
@@ -364,6 +374,8 @@ describe('BUG-010 welcome deferral', () => {
     expect(welcome.mode).toBe('squads');
     expect(welcome.teamCount).toBe(2);
     expect(welcome.roomId).toBe(room.roomId);
+    expect(welcome.seatKey).toBe(internals.seats.get('sess-squads')?.seatKey);
+    expect(welcome.seatKey).not.toBe('sess-squads');
   });
 
   it('defers test-room joins the same way', async () => {
@@ -402,6 +414,7 @@ describe('BUG-010 welcome deferral', () => {
     const welcome = calls[0]?.[1] as Record<string, unknown>;
     expect(welcome.seated).toBe(true);
     expect(welcome.mode).toBe('ffa');
+    expect(welcome.seatKey).toBe(internals.seats.get('sess-reconnect')?.seatKey);
   });
 
   it('clears pending welcomes on dispose and does not send or throw', async () => {

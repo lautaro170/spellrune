@@ -40,17 +40,19 @@ interface RoomInternals {
   world: World | null;
   seats: Map<string, SeatInternals>;
   seatOrder: string[];
-  minPlayers: number;
+  ownerSessionId: string | null;
   countdownSeconds: number;
   countdownRemaining: number;
   playerSchemas: Map<number, PlayerSchema>;
   allySchemas: Map<number, AllySchema>;
   startMatch(): void;
   handleRevive(sessionId: string): void;
+  handleStartGame(sessionId: string): void;
+  handleRoomOptions(sessionId: string, raw: unknown): void;
+  handleSelectTeam(sessionId: string, raw: unknown): void;
   resetToLobby(): void;
   syncState(): void;
   tickRoom(dt: number): void;
-  meetsStartCondition(): boolean;
 }
 
 interface DisposableRoom {
@@ -241,70 +243,114 @@ describe('FEAT-017 squad auto-balance', () => {
   });
 });
 
-describe('FEAT-017 squad start condition', () => {
-  it('requires max(minPlayers, teamCount) seats and at least one seat per team', async () => {
-    const room = await createRoom({ mode: 'squads', teamCount: 3 });
-    const internals = internalsOf(room);
-    internals.minPlayers = 2;
-    expect(internals.meetsStartCondition()).toBe(false);
-    join(room, 'sc-1');
-    join(room, 'sc-2');
-    expect(internals.meetsStartCondition()).toBe(false);
-    join(room, 'sc-3');
-    expect(internals.meetsStartCondition()).toBe(true);
+describe('ADR-006 owner-started match rules', () => {
+  it('never auto-starts while waiting, even with full seats', async () => {
+    const squads = await createRoom({ mode: 'squads', teamCount: 3 });
+    const squadsInternals = internalsOf(squads);
+    join(squads, 'wait-s-0');
+    join(squads, 'wait-s-1');
+    join(squads, 'wait-s-2');
+    squadsInternals.tickRoom(1 / 30);
+    expect(squadsInternals.roomPhase).toBe('waiting');
+    for (let index = 3; index < 10; index += 1) {
+      join(squads, `wait-s-${index}`);
+    }
+    squadsInternals.tickRoom(1 / 30);
+    expect(squadsInternals.roomPhase).toBe('waiting');
 
-    // Enough seats but an empty team must not start.
-    const third = seatOf(internals, 'sc-3');
-    third.teamId = 0;
-    expect(internals.meetsStartCondition()).toBe(false);
-    third.teamId = 2;
-    expect(internals.meetsStartCondition()).toBe(true);
+    const ffa = await createRoom({ mode: 'ffa' });
+    const ffaInternals = internalsOf(ffa);
+    join(ffa, 'wait-f-0');
+    join(ffa, 'wait-f-1');
+    ffaInternals.tickRoom(1 / 30);
+    expect(ffaInternals.roomPhase).toBe('waiting');
   });
 
-  it('respects minPlayers above teamCount', async () => {
+  it('starts countdown only for the owner start message', async () => {
     const room = await createRoom({ mode: 'squads', teamCount: 2 });
     const internals = internalsOf(room);
-    internals.minPlayers = 4;
-    join(room, 'mp-1');
-    join(room, 'mp-2');
-    join(room, 'mp-3');
-    expect(internals.meetsStartCondition()).toBe(false);
-    join(room, 'mp-4');
-    expect(internals.meetsStartCondition()).toBe(true);
-  });
-
-  it('starts countdown once met and cancels it when broken', async () => {
-    const room = await createRoom({ mode: 'squads', teamCount: 2 });
-    const internals = internalsOf(room);
-    internals.minPlayers = 2;
     internals.countdownSeconds = 5;
-    join(room, 'cd-1');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
+    join(room, 'ms-owner');
+    join(room, 'ms-other');
+    expect(internals.ownerSessionId).toBe('ms-owner');
 
-    join(room, 'cd-2');
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('countdown');
-
-    // Break the condition during countdown: a team loses its last seat.
-    internals.seats.delete('cd-2');
-    internals.tickRoom(1 / 30);
+    internals.handleStartGame('ms-other');
     expect(internals.roomPhase).toBe('waiting');
     expect(internals.countdownRemaining).toBe(0);
+
+    internals.handleStartGame('ms-owner');
+    expect(internals.roomPhase).toBe('countdown');
+    expect(internals.countdownRemaining).toBe(5);
+
+    internals.tickRoom(4.9);
+    expect(internals.roomPhase).toBe('countdown');
+    expect(internals.countdownRemaining).toBeGreaterThan(0);
+
+    internals.tickRoom(0.2);
+    expect(internals.roomPhase).toBe('playing');
   });
 
-  it('keeps FFA on the plain minPlayers threshold', async () => {
-    const room = await createRoom({ mode: 'ffa' });
+  it('keeps counting down through seat changes and expires with a solo owner', async () => {
+    const room = await createRoom({ mode: 'squads', teamCount: 3 });
     const internals = internalsOf(room);
-    internals.minPlayers = 2;
     internals.countdownSeconds = 5;
-    join(room, 'ffa-cd-1');
-    expect(internals.meetsStartCondition()).toBe(false);
-    internals.tickRoom(1 / 30);
-    expect(internals.roomPhase).toBe('waiting');
-    join(room, 'ffa-cd-2');
-    expect(internals.meetsStartCondition()).toBe(true);
-    internals.tickRoom(1 / 30);
+    join(room, 'ce-owner');
+    join(room, 'ce-team1');
+    join(room, 'ce-team2');
+    internals.handleStartGame('ce-owner');
+    expect(internals.roomPhase).toBe('countdown');
+
+    // A team loses its only seat during countdown.
+    internals.seats.delete('ce-team1');
+    internals.tickRoom(1);
+    expect(internals.roomPhase).toBe('countdown');
+    const remaining = internals.countdownRemaining;
+    expect(remaining).toBeGreaterThan(0);
+
+    // A non-owner start attempt during countdown changes nothing.
+    internals.handleStartGame('ce-team2');
+    expect(internals.roomPhase).toBe('countdown');
+    expect(internals.countdownRemaining).toBe(remaining);
+
+    // Leaving only the owner with two empty teams still starts on expiry.
+    internals.seats.delete('ce-team2');
+    internals.tickRoom(4);
+    expect(internals.roomPhase).toBe('playing');
+  });
+
+  it('expires after an owner transfer during countdown', async () => {
+    const room = await createRoom({ mode: 'squads', teamCount: 2 });
+    const internals = internalsOf(room);
+    internals.countdownSeconds = 5;
+    join(room, 'ot-owner');
+    join(room, 'ot-next');
+    internals.handleStartGame('ot-owner');
+    expect(internals.roomPhase).toBe('countdown');
+
+    seatOf(internals, 'ot-owner').dropped = true;
+    join(room, 'ot-late');
+    expect(internals.ownerSessionId).toBe('ot-next');
+    internals.handleStartGame('ot-next');
+    expect(internals.roomPhase).toBe('countdown');
+
+    internals.tickRoom(1);
+    expect(internals.roomPhase).toBe('countdown');
+    internals.tickRoom(4);
+    expect(internals.roomPhase).toBe('playing');
+  });
+
+  it('allows team selection during countdown', async () => {
+    const room = await createRoom({ mode: 'squads', teamCount: 2 });
+    const internals = internalsOf(room);
+    internals.countdownSeconds = 5;
+    join(room, 'ts-owner');
+    join(room, 'ts-other');
+    expect(seatOf(internals, 'ts-other').teamId).toBe(1);
+    internals.handleStartGame('ts-owner');
+    expect(internals.roomPhase).toBe('countdown');
+
+    internals.handleSelectTeam('ts-other', { teamId: 0 });
+    expect(seatOf(internals, 'ts-other').teamId).toBe(0);
     expect(internals.roomPhase).toBe('countdown');
   });
 });

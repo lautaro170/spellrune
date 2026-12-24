@@ -3,6 +3,8 @@ import {
   INVALID_ROOM_CODE_ERROR,
   formatLobbySeats,
   formatSquadSeats,
+  groupLobbyTeams,
+  isRoomOwner,
   lobbyStatusText,
   mapJoinError,
 } from './lobby.js';
@@ -74,6 +76,16 @@ describe('formatLobbySeats', () => {
     ).toEqual(['Ada', 'Player', 'Player']);
     expect(formatLobbySeats([])).toEqual([]);
   });
+
+  it('marks the owner seat when an owner seat key is supplied', () => {
+    const entries = [
+      { key: '2', username: 'Zed' },
+      { key: '1', username: 'Ada' },
+    ];
+    expect(formatLobbySeats(entries, '2')).toEqual(['Ada', 'Zed (Owner)']);
+    expect(formatLobbySeats(entries, '')).toEqual(['Ada', 'Zed']);
+    expect(formatLobbySeats(entries, 'missing')).toEqual(['Ada', 'Zed']);
+  });
 });
 
 describe('formatSquadSeats', () => {
@@ -104,10 +116,76 @@ describe('formatSquadSeats', () => {
   });
 });
 
+describe('isRoomOwner', () => {
+  it('is true only when the local seat key matches the owner seat key', () => {
+    expect(isRoomOwner('seat-1', 'seat-1')).toBe(true);
+    expect(isRoomOwner('seat-1', 'seat-2')).toBe(false);
+    expect(isRoomOwner(null, 'seat-1')).toBe(false);
+    expect(isRoomOwner(null, '')).toBe(false);
+  });
+});
+
+describe('groupLobbyTeams', () => {
+  it('returns every team box in order, including empty teams', () => {
+    const boxes = groupLobbyTeams(
+      [
+        { key: '3', username: 'Cy', teamId: 1 },
+        { key: '1', username: 'Ada', teamId: 0 },
+        { key: '2', username: 'Bo', teamId: 0 },
+      ],
+      3,
+      '1',
+      '2',
+    );
+    expect(boxes.map((box) => ({ id: box.teamId, label: box.label }))).toEqual([
+      { id: 0, label: 'Team A' },
+      { id: 1, label: 'Team B' },
+      { id: 2, label: 'Team C' },
+    ]);
+    expect(
+      boxes.map((box) => box.members.map((member) => member.name)),
+    ).toEqual([['Ada', 'Bo'], ['Cy'], []]);
+  });
+
+  it('orders members by seat key, falls back to Player, and sets owner/own flags', () => {
+    const boxes = groupLobbyTeams(
+      [
+        { key: '10', username: 'Ten', teamId: 1 },
+        { key: '2', username: '  Ada  ', teamId: 1 },
+        { key: '1', username: '   ', teamId: 1 },
+        { key: '3', username: 'Solo', teamId: 255 },
+        { key: '4', username: 'NoTeam' },
+      ],
+      2,
+      '2',
+      '10',
+    );
+    expect(boxes[1]?.members).toEqual([
+      { key: '1', name: 'Player', isOwner: false, isOwn: false },
+      { key: '2', name: 'Ada', isOwner: true, isOwn: false },
+      { key: '10', name: 'Ten', isOwner: false, isOwn: true },
+    ]);
+    expect(boxes[0]?.members).toEqual([]);
+  });
+
+  it('clamps invalid team counts and ignores out-of-range team ids', () => {
+    expect(groupLobbyTeams([{ key: '1', username: 'Ada', teamId: 0 }], 0, '', null)).toEqual([]);
+    expect(groupLobbyTeams([], 2.5, '', null)).toEqual([]);
+    const boxes = groupLobbyTeams(
+      [{ key: '1', username: 'Ada', teamId: 5 }],
+      2,
+      '',
+      null,
+    );
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1]?.members).toEqual([]);
+  });
+});
+
 describe('lobbyStatusText', () => {
   it('describes waiting, countdown, and ended phases', () => {
     expect(lobbyStatusText('waiting', 3, 0)).toBe(
-      'Waiting for players (3/10)',
+      'Waiting for owner to start (3/10)',
     );
     expect(lobbyStatusText('countdown', 4, 2.2)).toBe(
       'Starting in 3s (4/10)',

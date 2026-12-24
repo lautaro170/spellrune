@@ -635,6 +635,52 @@ export class World {
     }
   }
 
+  /**
+   * Voluntary Stone drop (RULES §5/§6, ADR-006): drops every carried Stone
+   * piece at the player's centre as normal Stone drops with the self-pickup
+   * guard (`droppedBy` = player id). Cancels active Ascension if the player is
+   * its holder. Returns false (no-op) if the player is missing, dead,
+   * unspawned, or carries no Stone piece.
+   */
+  dropCarriedStonesVoluntary(playerId: number): boolean {
+    const player = this.players.get(playerId);
+    if (
+      player === undefined ||
+      !player.alive ||
+      !player.spawned ||
+      player.stones.size === 0
+    ) {
+      return false;
+    }
+    const carried = STONE_IDS.filter((stoneId) => player.stones.has(stoneId));
+    if (carried.length === 0) {
+      return false;
+    }
+    if (this.ascension?.holderId === player.id) {
+      this.ascension = null;
+    }
+    for (const stoneId of carried) {
+      player.stones.delete(stoneId);
+    }
+    recomputeStats(player);
+
+    const position: Vec2 = { x: player.x, y: player.y };
+    for (const stoneId of carried) {
+      const dropId = this.allocateDropId();
+      this.createDrop(
+        dropId,
+        'stone',
+        null,
+        stoneId,
+        position,
+        16,
+        null,
+        player.id,
+      );
+    }
+    return true;
+  }
+
   private evaluateAscension(): void {
     if (this.matchEnded || this.ascension === null) {
       return;

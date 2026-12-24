@@ -43,6 +43,10 @@ export const CLIENT_MESSAGES = {
   REVIVE: 'revive',
   USERNAME: 'username',
   TEST_RUNES: 'test-runes',
+  ROOM_OPTIONS: 'room-options',
+  SELECT_TEAM: 'select-team',
+  START_GAME: 'start-game',
+  DROP_STONE: 'drop-stone',
 } as const;
 
 export const SERVER_MESSAGES = {
@@ -75,6 +79,8 @@ export interface WelcomeMessage {
   readonly seated: boolean;
   readonly mode: RoomMode;
   readonly teamCount: number;
+  /** Recipient's own non-sensitive lobby seat key (or '' if unseated). */
+  readonly seatKey: string;
 }
 
 export interface MatchEventMessage {
@@ -102,6 +108,21 @@ export interface TestRunesMessage {
 }
 
 export type ReviveMessage = Record<string, never>;
+
+/** Owner-only lobby settings payload (waiting phase). */
+export interface RoomOptionsMessage {
+  readonly mode: RoomMode;
+  readonly teamCount?: number;
+}
+
+/** Any seated player's manual Squads team selection payload. */
+export interface SelectTeamMessage {
+  readonly teamId: number;
+}
+
+export type StartGameMessage = Record<string, never>;
+
+export type DropStoneMessage = Record<string, never>;
 
 export function isLmbSpellId(value: unknown): value is LmbSpellId {
   return (
@@ -238,6 +259,86 @@ export function sanitizeUsername(value: unknown): string {
 }
 
 export function isValidReviveMessage(value: unknown): value is ReviveMessage {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'object' && !Array.isArray(value))
+  );
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isRoomMode(value: unknown): value is RoomMode {
+  return value === 'ffa' || value === 'squads';
+}
+
+function isTeamCount(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 2 &&
+    value <= 5
+  );
+}
+
+/**
+ * Validates and normalises a `room-options` payload, mirroring room creation
+ * options: Squads requires an integer teamCount 2-5; FFA normalises teamCount
+ * to 0 but rejects a present invalid teamCount. Returns null when invalid.
+ */
+export function sanitizeRoomOptionsMessage(
+  value: unknown,
+): { mode: RoomMode; teamCount: number } | null {
+  if (!isPlainObject(value)) {
+    return null;
+  }
+  const mode = value.mode;
+  if (!isRoomMode(mode)) {
+    return null;
+  }
+  if (mode === 'squads') {
+    if (!isTeamCount(value.teamCount)) {
+      return null;
+    }
+    return { mode: 'squads', teamCount: value.teamCount };
+  }
+  if (value.teamCount !== undefined && !isTeamCount(value.teamCount)) {
+    return null;
+  }
+  return { mode: 'ffa', teamCount: 0 };
+}
+
+/**
+ * Validates a `select-team` payload: plain object with an integer teamId >= 0.
+ * The upper bound (teamCount) is checked by the room.
+ */
+export function isValidSelectTeamMessage(
+  value: unknown,
+): value is SelectTeamMessage {
+  if (!isPlainObject(value)) {
+    return false;
+  }
+  const teamId = value.teamId;
+  return (
+    typeof teamId === 'number' && Number.isInteger(teamId) && teamId >= 0
+  );
+}
+
+export function isValidStartGameMessage(
+  value: unknown,
+): value is StartGameMessage {
+  return (
+    value === undefined ||
+    value === null ||
+    (typeof value === 'object' && !Array.isArray(value))
+  );
+}
+
+export function isValidDropStoneMessage(
+  value: unknown,
+): value is DropStoneMessage {
   return (
     value === undefined ||
     value === null ||

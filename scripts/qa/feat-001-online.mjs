@@ -81,6 +81,14 @@ try {
   );
   evidence.welcomeSeated = [welcomeMsgA.seated, welcomeMsgB.seated];
 
+  // Arena has no auto-countdown: the creator (roomA) is the owner and must start
+  // the match once every expected client is seated.
+  await waitFor(
+    () => roomA.state !== undefined && roomA.state.connectedPlayers >= 2,
+    10_000,
+    'both seats connected',
+  );
+  roomA.send(CLIENT_MESSAGES.START_GAME, {});
   await waitFor(
     () => roomA.state !== undefined && roomA.state.phase === 'playing',
     20_000,

@@ -244,6 +244,7 @@ export const ArenaState = schema(
     archonWarning: t.boolean(),
     mode: t.string(),
     teamCount: t.uint8(),
+    ownerSeatKey: t.string(),
     winnerTeamId: t.int32(),
     seats: t.map(SeatSchema),
     players: t.map(PlayerSchema).view(),

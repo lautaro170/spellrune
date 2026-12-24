@@ -24,6 +24,24 @@ export interface TooltipInfo {
   description: string;
 }
 
+export interface DropStoneCandidate {
+  readonly spawned: boolean;
+  readonly alive: boolean;
+  readonly stonesMask: number;
+}
+
+/** HUD Drop Stone button visibility (RULES §5 / ADR-006 §5). */
+export function shouldShowDropStoneButton(
+  testMode: boolean,
+  phase: string,
+  player: DropStoneCandidate | null,
+): boolean {
+  if (testMode) return false;
+  if (phase !== 'playing' && phase !== 'overtime') return false;
+  if (player === null || !player.spawned || !player.alive) return false;
+  return (player.stonesMask & 0b111) !== 0;
+}
+
 const COOLDOWN_EPSILON = 1e-9;
 const TOOLTIP_OFFSET_PX = 14;
 const RUNE_HOVER_MIN_RADIUS = 20;

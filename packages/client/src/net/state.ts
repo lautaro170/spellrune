@@ -200,6 +200,9 @@ export interface ClientState {
   readonly mode?: string;
   readonly teamCount?: number;
   readonly winnerTeamId?: number;
+  // Non-sensitive seat key of the current room owner ('' when none); optional
+  // so legacy fixtures still type-check.
+  readonly ownerSeatKey?: string;
 }
 
 export interface PlayerSample {
