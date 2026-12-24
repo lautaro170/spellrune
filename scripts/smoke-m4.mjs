@@ -63,9 +63,9 @@ function snapshotProjectiles(state) {
 
 const clientA = new Client(endpoint);
 const clientB = new Client(endpoint);
-const roomA = await clientA.joinOrCreate('arena');
+const roomA = await clientA.create('arena', { mode: 'ffa', username: 'A' });
 roomA.onMessage('welcome', () => undefined);
-const roomB = await clientB.joinOrCreate('arena');
+const roomB = await clientB.joinById(roomA.roomId, { username: 'B' });
 roomB.onMessage('welcome', () => undefined);
 
 await waitFor(

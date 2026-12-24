@@ -133,13 +133,13 @@ interface SeatInternals {
   lmbSpellId: string;
   rmbSpellId: string;
   username: string;
+  seatKey: string;
 }
 
 interface RoomInternals {
   state: ArenaState;
   world: World | null;
   seats: Map<string, SeatInternals>;
-  spectators: Map<string, StateView>;
   stompPulseSchemas: Map<number, StompPulseSchemaType>;
   syncState(): void;
   resetToLobby(): void;
@@ -153,6 +153,7 @@ function seatFor(playerId: number): SeatInternals {
     lmbSpellId: 'arcane-bolt',
     rmbSpellId: 'runic-wall',
     username: '',
+    seatKey: `synthetic-${playerId}`,
   };
 }
 
@@ -350,7 +351,7 @@ describe('FEAT-014 World Star Dust pulse behavior', () => {
   });
 });
 
-describe('FEAT-014 StompPulse schema, AOI, spectator, and reset parity', () => {
+describe('FEAT-014 StompPulse schema, AOI, and reset parity', () => {
   it('exposes StompPulseSchema fields on ArenaState', () => {
     const pulse = new StompPulseSchema();
     pulse.x = 50;
@@ -368,7 +369,7 @@ describe('FEAT-014 StompPulse schema, AOI, spectator, and reset parity', () => {
     expect(state.stompPulses.size).toBe(0);
   });
 
-  it('syncs pulses to near seats and spectators only, then removes them on expiry', () => {
+  it('syncs pulses to near seats only, then removes them on expiry', () => {
     const room = new ArenaRoom();
     const internals = room as unknown as RoomInternals;
     internals.state = new ArenaState();
@@ -384,10 +385,8 @@ describe('FEAT-014 StompPulse schema, AOI, spectator, and reset parity', () => {
 
     const nearSeat = seatFor(near.id);
     const farSeat = seatFor(far.id);
-    const spectatorView = new StateView();
     internals.seats.set('near', nearSeat);
     internals.seats.set('far', farSeat);
-    internals.spectators.set('spec', spectatorView);
 
     const visionRadius =
       BASE_AOI_RADIUS * near.stats.visionMultiplier + BASE_STATS.radius * 0.5;
@@ -411,7 +410,6 @@ describe('FEAT-014 StompPulse schema, AOI, spectator, and reset parity', () => {
 
     expect(nearSeat.view.has(pulseSchema)).toBe(true);
     expect(farSeat.view.has(pulseSchema)).toBe(false);
-    expect(spectatorView.has(pulseSchema)).toBe(true);
 
     stepMany(world, 11);
     expect(world.stompPulses.size).toBe(0);
@@ -423,7 +421,6 @@ describe('FEAT-014 StompPulse schema, AOI, spectator, and reset parity', () => {
     expect(internals.stompPulseSchemas.size).toBe(0);
     expect(nearSeat.view.has(pulseSchema)).toBe(false);
     expect(farSeat.view.has(pulseSchema)).toBe(false);
-    expect(spectatorView.has(pulseSchema)).toBe(false);
   });
 
   it('clears stomp pulse state and schema bookkeeping on reset', () => {

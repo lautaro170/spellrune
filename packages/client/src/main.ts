@@ -8,15 +8,19 @@ import {
   LMB_SPELLS,
   RMB_SPELL_IDS,
   RMB_SPELLS,
+  ROOM_CODE_LENGTH,
+  ROOM_NAME,
   RUNE_IDS,
   RUNES,
   SERVER_MESSAGES,
   SIM_DT_SEC,
   STARTER_MAP,
+  TEST_ROOM_NAME,
   USERNAME_MAX_LENGTH,
   isLmbSpellId,
   isRmbSpellId,
   isRuneId,
+  normalizeRoomCode,
   sanitizeUsername,
   sanitizeUsernameInput,
   type InputFrame,
@@ -58,11 +62,17 @@ import {
   type TooltipInfo,
 } from './ui/hud.js';
 import {
+  INVALID_ROOM_CODE_ERROR,
+  formatLobbySeats,
+  lobbyStatusText,
+  mapJoinError,
+  type LobbySeatEntry,
+} from './ui/lobby.js';
+import { parseClientRoute } from './ui/route.js';
+import {
   applyRuneSelection,
-  isTestRoute,
   normalizeRuneSelection,
   resolveTestRuneSync,
-  roomNameForPathname,
   type RuneSelection,
 } from './ui/testRoom.js';
 import {
@@ -150,6 +160,8 @@ interface UiState {
   ascensionHolderId: number;
   ascensionEndsAt: number;
   archonWarning: boolean;
+  mode: string;
+  seatEntries: LobbySeatEntry[];
 }
 
 function requireElement<T extends Element>(selector: string): T {
@@ -162,7 +174,7 @@ function requireElement<T extends Element>(selector: string): T {
 
 async function bootstrap(): Promise<void> {
   const pathname = window.location.pathname;
-  const testMode = isTestRoute(pathname);
+  const route = parseClientRoute(pathname);
   const host = requireElement<HTMLDivElement>('#app');
   const statusElement = requireElement<HTMLParagraphElement>('#status');
   const hpFill = requireElement<HTMLDivElement>('#hp-fill');
@@ -180,6 +192,15 @@ async function bootstrap(): Promise<void> {
   const rmbSelector = requireElement<HTMLDivElement>('#rmb-selector');
   const overlayRunesElement = requireElement<HTMLDivElement>('#overlay-runes');
   const reviveButton = requireElement<HTMLButtonElement>('#revive-button');
+  const lobbyInfo = requireElement<HTMLElement>('#lobby-info');
+  const lobbyRoomCode = requireElement<HTMLElement>('#lobby-room-code');
+  const copyRoomCodeButton = requireElement<HTMLButtonElement>(
+    '#copy-room-code-button',
+  );
+  const lobbyStatus = requireElement<HTMLElement>('#lobby-status');
+  const lobbyPlayers = requireElement<HTMLElement>('#lobby-players');
+  const leaveRoomButton =
+    requireElement<HTMLButtonElement>('#leave-room-button');
   const usernameInput = requireElement<HTMLInputElement>('#username-input');
   const tooltipElement = requireElement<HTMLDivElement>('#tooltip');
   const tooltipTitleElement = requireElement<HTMLSpanElement>('#tooltip-title');
@@ -382,35 +403,6 @@ async function bootstrap(): Promise<void> {
   usernameInput.maxLength = USERNAME_MAX_LENGTH;
   usernameInput.value = username;
 
-  const lmbButtons = new Map<LmbSpellId, HTMLButtonElement>();
-  for (const spellId of LMB_SPELL_IDS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'spell-option';
-    button.textContent = LMB_SPELLS[spellId].name;
-    button.dataset.spellId = spellId;
-    button.addEventListener('click', () => selectLoadout(spellId, selectedRmb));
-    bindTooltipTarget(button, () =>
-      getSpellTooltip(button.dataset.spellId ?? ''),
-    );
-    lmbSelector.appendChild(button);
-    lmbButtons.set(spellId, button);
-  }
-  const rmbButtons = new Map<RmbSpellId, HTMLButtonElement>();
-  for (const spellId of RMB_SPELL_IDS) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'spell-option';
-    button.textContent = RMB_SPELLS[spellId].name;
-    button.dataset.spellId = spellId;
-    button.addEventListener('click', () => selectLoadout(selectedLmb, spellId));
-    bindTooltipTarget(button, () =>
-      getSpellTooltip(button.dataset.spellId ?? ''),
-    );
-    rmbSelector.appendChild(button);
-    rmbButtons.set(spellId, button);
-  }
-
   function addTestOption(
     select: HTMLSelectElement,
     value: string,
@@ -464,6 +456,38 @@ async function bootstrap(): Promise<void> {
       testRmbSelect.value = selectedRmb;
     }
     writeTestRuneSelects(true);
+  }
+
+  async function enterRoom(room: Room, testMode: boolean): Promise<void> {
+  let lastLobbySignature: string | null = null;
+  let leaving = false;
+  const lmbButtons = new Map<LmbSpellId, HTMLButtonElement>();
+  for (const spellId of LMB_SPELL_IDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'spell-option';
+    button.textContent = LMB_SPELLS[spellId].name;
+    button.dataset.spellId = spellId;
+    button.addEventListener('click', () => selectLoadout(spellId, selectedRmb));
+    bindTooltipTarget(button, () =>
+      getSpellTooltip(button.dataset.spellId ?? ''),
+    );
+    lmbSelector.appendChild(button);
+    lmbButtons.set(spellId, button);
+  }
+  const rmbButtons = new Map<RmbSpellId, HTMLButtonElement>();
+  for (const spellId of RMB_SPELL_IDS) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'spell-option';
+    button.textContent = RMB_SPELLS[spellId].name;
+    button.dataset.spellId = spellId;
+    button.addEventListener('click', () => selectLoadout(selectedLmb, spellId));
+    bindTooltipTarget(button, () =>
+      getSpellTooltip(button.dataset.spellId ?? ''),
+    );
+    rmbSelector.appendChild(button);
+    rmbButtons.set(spellId, button);
   }
 
   function syncTestPanelFromPlayer(player: ClientPlayerState | null): void {
@@ -531,20 +555,12 @@ async function bootstrap(): Promise<void> {
     ascensionHolderId: -1,
     ascensionEndsAt: 0,
     archonWarning: false,
+    mode: 'ffa',
+    seatEntries: [],
   };
 
   bindInput(input, () => overlayVisible, pointerOverHud);
   statusElement.textContent = 'Connecting…';
-
-  let room: Room;
-  try {
-    const client = new Client(SERVER_URL);
-    room = await client.joinOrCreate(roomNameForPathname(pathname), {});
-  } catch (error) {
-    console.error(error);
-    statusElement.textContent = 'Connection failed — is the server running?';
-    return;
-  }
 
   let connected = true;
   let predictor: LocalPredictor | null = null;
@@ -832,7 +848,7 @@ async function bootstrap(): Promise<void> {
           ? 'Waiting for players…'
           : uiState.phase === 'ended'
             ? 'Match ended'
-            : 'Spectating';
+            : 'Waiting to spawn';
       hudRuneBoxes.forEach((view, index) => {
         updateRuneBox(view, index, '');
       });
@@ -941,10 +957,38 @@ async function bootstrap(): Promise<void> {
     }
   }
 
+  function updateLobbyInfo(): void {
+    const show =
+      !testMode && (uiState.phase === 'waiting' || uiState.phase === 'countdown');
+    lobbyInfo.hidden = !show;
+    if (!show) return;
+    const code = room.roomId;
+    if (lobbyRoomCode.textContent !== code) lobbyRoomCode.textContent = code;
+    const modeLabel = uiState.mode === 'squads' ? 'Squads' : 'Free-for-all';
+    const status = `${modeLabel} · ${lobbyStatusText(uiState.phase, uiState.connectedPlayers, uiState.countdownSecondsLeft)}`;
+    if (lobbyStatus.textContent !== status) lobbyStatus.textContent = status;
+    const labels = formatLobbySeats(uiState.seatEntries);
+    const signature = labels.join('\u0000');
+    if (signature !== lastLobbySignature) {
+      lastLobbySignature = signature;
+      lobbyPlayers.replaceChildren(
+        ...labels.map((label) => {
+          const item = document.createElement('li');
+          item.className = 'lobby-info__players-item';
+          item.textContent = label;
+          return item;
+        }),
+      );
+    }
+  }
+
   function updateOverlay(player: ClientPlayerState | null): void {
+    updateLobbyInfo();
     let visible = false;
     if (isSeated) {
       if (uiState.phase === 'waiting' || uiState.phase === 'countdown') {
+        visible = true;
+      } else if (uiState.phase === 'ended') {
         visible = true;
       } else if (
         uiState.phase === 'playing' ||
@@ -988,6 +1032,11 @@ async function bootstrap(): Promise<void> {
       reviveButton.textContent = 'Waiting for match to start';
       return;
     }
+    if (uiState.phase === 'ended') {
+      reviveButton.disabled = true;
+      reviveButton.textContent = 'Match ended';
+      return;
+    }
     if (player === null) {
       reviveButton.disabled = true;
       reviveButton.textContent = 'Spawn';
@@ -1022,6 +1071,12 @@ async function bootstrap(): Promise<void> {
     uiState.ascensionHolderId = state.ascensionHolderId;
     uiState.ascensionEndsAt = state.ascensionEndsAt;
     uiState.archonWarning = state.archonWarning;
+    uiState.mode = state.mode ?? 'ffa';
+    const seatEntries: LobbySeatEntry[] = [];
+    state.seats?.forEach((seat, key) => {
+      seatEntries.push({ key, username: seat.username ?? '' });
+    });
+    uiState.seatEntries = seatEntries;
 
     const local = findLocalPlayer(state, room.sessionId);
     if (local !== null) {
@@ -1108,6 +1163,40 @@ async function bootstrap(): Promise<void> {
     }
     const message: ReviveMessage = {};
     room.send(CLIENT_MESSAGES.REVIVE, message);
+  });
+
+  copyRoomCodeButton.addEventListener('click', () => {
+    const clipboard = navigator.clipboard;
+    if (clipboard?.writeText === undefined) {
+      return;
+    }
+    void clipboard
+      .writeText(room.roomId)
+      .then(() => {
+        copyRoomCodeButton.textContent = 'Copied';
+        window.setTimeout(() => {
+          copyRoomCodeButton.textContent = 'Copy';
+        }, 1200);
+      })
+      .catch(() => {
+        // Clipboard failures (permissions, insecure context) are non-fatal.
+      });
+  });
+
+  leaveRoomButton.addEventListener('click', () => {
+    if (leaving) {
+      return;
+    }
+    leaving = true;
+    leaveRoomButton.disabled = true;
+    void (async () => {
+      try {
+        await room.leave(true);
+      } catch {
+        // Navigate home even if the consented leave fails.
+      }
+      window.location.assign('/');
+    })();
   });
 
   if (testMode) {
@@ -1312,6 +1401,130 @@ async function bootstrap(): Promise<void> {
     }
     renderFrame();
   });
+  }
+
+  const client = new Client(SERVER_URL);
+
+  if (route.kind === 'test') {
+    statusElement.textContent = 'Connecting…';
+    try {
+      const room = await client.joinOrCreate(TEST_ROOM_NAME, {});
+      await enterRoom(room, true);
+    } catch (error) {
+      console.error(error);
+      statusElement.textContent = 'Connection failed — is the server running?';
+    }
+    return;
+  }
+
+  // Home route: show the menu and only connect once the player chooses.
+  const homeScreen = requireElement<HTMLElement>('#home-screen');
+  const homeUsernameInput =
+    requireElement<HTMLInputElement>('#home-username-input');
+  const homeCreateButton =
+    requireElement<HTMLButtonElement>('#home-create-button');
+  const homeJoinCode = requireElement<HTMLInputElement>('#home-join-code');
+  const homeJoinButton =
+    requireElement<HTMLButtonElement>('#home-join-button');
+  const homeError = requireElement<HTMLParagraphElement>('#home-error');
+
+  homeScreen.hidden = false;
+  statusElement.textContent = 'Choose create or join a room';
+  homeUsernameInput.maxLength = USERNAME_MAX_LENGTH;
+  homeUsernameInput.value = username;
+
+  homeUsernameInput.addEventListener('input', () => {
+    const fieldValue = sanitizeUsernameInput(homeUsernameInput.value);
+    if (homeUsernameInput.value !== fieldValue) {
+      homeUsernameInput.value = fieldValue;
+    }
+    const normalized = sanitizeUsername(fieldValue);
+    if (normalized === username) {
+      return;
+    }
+    username = normalized;
+    storeUsername(username);
+  });
+
+  homeJoinCode.addEventListener('input', () => {
+    const cleaned = homeJoinCode.value
+      .toUpperCase()
+      .replace(/[^ABCDEFGHJKMNPQRSTUVWXYZ23456789]/g, '')
+      .slice(0, ROOM_CODE_LENGTH);
+    if (homeJoinCode.value !== cleaned) {
+      homeJoinCode.value = cleaned;
+    }
+  });
+
+  const showHomeError = (message: string): void => {
+    homeError.textContent = message;
+    homeError.hidden = false;
+  };
+
+  async function attemptJoin(create: boolean): Promise<void> {
+    if (homeJoinButton.disabled) {
+      return;
+    }
+    homeError.textContent = '';
+    homeError.hidden = true;
+    const normalizedUsername = sanitizeUsername(homeUsernameInput.value);
+    username = normalizedUsername;
+    storeUsername(username);
+    usernameInput.value = username;
+    let joinCode: string | null = null;
+    if (!create) {
+      joinCode = normalizeRoomCode(homeJoinCode.value);
+      if (joinCode === null) {
+        showHomeError(INVALID_ROOM_CODE_ERROR);
+        homeJoinCode.focus();
+        return;
+      }
+    }
+    homeCreateButton.disabled = true;
+    homeJoinButton.disabled = true;
+    statusElement.textContent = 'Connecting…';
+    try {
+      const room =
+        joinCode === null
+          ? await client.create(ROOM_NAME, {
+              mode: 'ffa',
+              username: normalizedUsername,
+            })
+          : await client.joinById(joinCode, {
+              username: normalizedUsername,
+            });
+      homeScreen.hidden = true;
+      await enterRoom(room, false);
+    } catch (error) {
+      console.error(error);
+      homeScreen.hidden = false;
+      statusElement.textContent = 'Choose create or join a room';
+      showHomeError(mapJoinError(error));
+    } finally {
+      homeCreateButton.disabled = false;
+      homeJoinButton.disabled = false;
+    }
+  }
+
+  homeCreateButton.addEventListener('click', () => {
+    void attemptJoin(true);
+  });
+
+  homeJoinButton.addEventListener('click', () => {
+    void attemptJoin(false);
+  });
+
+  homeJoinCode.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      void attemptJoin(false);
+    }
+  });
+
+  if (route.joinCode !== null) {
+    homeJoinCode.value = route.joinCode;
+    void attemptJoin(false);
+  }
 }
 
 function bindInput(

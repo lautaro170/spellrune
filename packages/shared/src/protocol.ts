@@ -52,11 +52,29 @@ export const SERVER_MESSAGES = {
 
 export const ROOM_NAME = 'arena';
 
+/** Match format: free-for-all or fixed squads. */
+export type RoomMode = 'ffa' | 'squads';
+
+/** Options accepted when creating a room. */
+export interface RoomCreateOptions {
+  readonly mode?: RoomMode;
+  readonly teamCount?: number;
+  readonly username?: string;
+}
+
+/** Options accepted when joining an existing room. */
+export interface RoomJoinOptions {
+  readonly username?: string;
+}
+
 export interface WelcomeMessage {
   readonly sessionId: string;
+  /** Room code for the current room. */
   readonly roomId: string;
   readonly simulationTickHz: number;
   readonly seated: boolean;
+  readonly mode: RoomMode;
+  readonly teamCount: number;
 }
 
 export interface MatchEventMessage {

@@ -59,10 +59,12 @@ function welcomePromise(room, label) {
 
 const clientA = new Client(endpoint);
 const clientB = new Client(endpoint);
-const roomA = await clientA.joinOrCreate(ROOM_NAME);
+// Arena rooms are private: A creates the room, B joins with its room code.
+// Empty usernames preserve this script's assertion that players start unnamed.
+const roomA = await clientA.create(ROOM_NAME, { mode: 'ffa', username: '' });
 // Attach immediately after join resolves (same pattern as packages/client/src/main.ts).
 const welcomeA = welcomePromise(roomA, 'client A');
-const roomB = await clientB.joinOrCreate(ROOM_NAME);
+const roomB = await clientB.joinById(roomA.roomId, { username: '' });
 const welcomeB = welcomePromise(roomB, 'client B');
 
 const evidence = {};

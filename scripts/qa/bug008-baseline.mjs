@@ -82,10 +82,22 @@ function localProjectileKeys(state, localId) {
 }
 
 const roomName = ROOM === 'test' ? TEST_ROOM_NAME : 'arena';
+// Arena rooms are private: the first client creates the room and later clients
+// join with its room code. The shared test room still uses joinOrCreate.
 const clients = [];
+let arenaCode = null;
 for (let i = 0; i < CLIENTS; i += 1) {
   const c = new Client(ENDPOINT);
-  const r = await c.joinOrCreate(roomName, {});
+  const username = `P${i + 1}`;
+  let r;
+  if (ROOM === 'test') {
+    r = await c.joinOrCreate(TEST_ROOM_NAME, {});
+  } else if (arenaCode === null) {
+    r = await c.create('arena', { mode: 'ffa', username });
+    arenaCode = r.roomId;
+  } else {
+    r = await c.joinById(arenaCode, { username });
+  }
   r.onMessage(SERVER_MESSAGES.WELCOME, () => undefined);
   clients.push(r);
 }

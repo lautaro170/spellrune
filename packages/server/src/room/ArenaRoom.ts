@@ -10,6 +10,8 @@ import {
   MIN_PLAYERS,
   RECONNECT_WINDOW_SEC,
   RESULT_HOLD_SEC,
+  ROOM_CODE_ALPHABET,
+  ROOM_CODE_LENGTH,
   SERVER_MESSAGES,
   SIM_TICK_HZ,
   STARTER_MAP,
@@ -17,13 +19,17 @@ import {
   STONE_IDS,
   TEST_ROOM_CONFIG,
   TEST_ROOM_NAME,
+  isValidRoomMode,
+  isValidTeamCount,
   isValidTestRunesMessage,
+  sanitizeUsername,
   type LmbSpellId,
   type RmbSpellId,
+  type RoomMode,
   type WelcomeMessage,
 } from '@spellrune/shared';
 import { StateView } from '@colyseus/schema';
-import { Room, type Client } from 'colyseus';
+import { Room, ServerError, matchMaker, type Client } from 'colyseus';
 import { World } from '../sim/World.js';
 import {
   ArenaState,
@@ -38,6 +44,7 @@ import {
   PlayerSchema,
   ProjectileSchema,
   PuddleSchema,
+  SeatSchema,
   StoneSchema,
   WallSchema,
 } from './ArenaState.js';
@@ -52,9 +59,9 @@ import {
   sanitizeUsernamePayload,
 } from './messageSanitizer.js';
 import { nextPatchDeadline } from './patchScheduler.js';
+import { allocateUniqueRoomCode } from './roomCodeAllocator.js';
 
 const AIM_LIMIT = ARENA_CIRCUMRADIUS * 1.5;
-const SPECTATOR_CAPACITY = 32;
 const STATE_PATCH_INTERVAL_MS = 1000 / STATE_PATCH_HZ;
 
 type RoomPhase = 'waiting' | 'countdown' | 'playing' | 'overtime' | 'ended';
@@ -66,6 +73,12 @@ interface SeatBinding {
   lmbSpellId: LmbSpellId;
   rmbSpellId: RmbSpellId;
   username: string;
+  /**
+   * Non-sensitive public key for the global `state.seats` lobby roster. It
+   * must never be derived from `client.sessionId`: the roster is broadcast to
+   * every client, and sessionIds must stay confined to each client's AOI view.
+   */
+  seatKey: string;
 }
 
 function clampInteger(value: number, min: number, max: number, fallback: number): number {
@@ -73,12 +86,36 @@ function clampInteger(value: number, min: number, max: number, fallback: number)
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
+function parseRoomOptions(raw: unknown): { mode: RoomMode; teamCount: number } {
+  if (raw === undefined || raw === null) {
+    return { mode: 'ffa', teamCount: 0 };
+  }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new ServerError(400, 'invalid_room_options');
+  }
+  const options = raw as Record<string, unknown>;
+  const mode = options.mode ?? 'ffa';
+  if (!isValidRoomMode(mode)) {
+    throw new ServerError(400, 'invalid_mode');
+  }
+  if (mode === 'squads') {
+    throw new ServerError(400, 'Squads mode is not available yet');
+  }
+  if (options.teamCount !== undefined && !isValidTeamCount(options.teamCount)) {
+    throw new ServerError(400, 'invalid_team_count');
+  }
+  if (options.username !== undefined && typeof options.username !== 'string') {
+    throw new ServerError(400, 'invalid_username');
+  }
+  return { mode: 'ffa', teamCount: 0 };
+}
+
 /**
  * Colyseus transport boundary: seat lifecycle, countdown, reconnect window,
  * fixed 30 Hz World stepping, and per-client AOI projection.
  */
 export class ArenaRoom extends Room<{ state: ArenaState }> {
-  override maxClients = MAX_PLAYERS + SPECTATOR_CAPACITY;
+  override maxClients = MAX_PLAYERS;
   override patchRate = STATE_PATCH_INTERVAL_MS;
 
   private patchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -88,6 +125,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   private world: World | null = null;
   private testMode = false;
   private testDummyId: number | null = null;
+  private mode: RoomMode = 'ffa';
+  private teamCount = 0;
   private countdownRemaining = 0;
   private resultHoldRemaining = 0;
   private readonly minPlayers: number;
@@ -95,7 +134,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private readonly seats = new Map<string, SeatBinding>();
   private readonly seatOrder: string[] = [];
-  private readonly spectators = new Map<string, StateView>();
+  private nextSeatKey = 0;
   private readonly playerSchemas = new Map<number, PlayerSchema>();
   private readonly projectileSchemas = new Map<number, ProjectileSchema>();
   private readonly mobSchemas = new Map<number, MobSchema>();
@@ -124,13 +163,53 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     );
   }
 
-  override onCreate(): void {
+  override onAuth(_client: Client, options: unknown): boolean {
+    if (this.roomName === TEST_ROOM_NAME) {
+      return true;
+    }
+    parseRoomOptions(options);
+    return true;
+  }
+
+  override async onCreate(options: unknown = {}): Promise<void> {
     this.testMode = this.roomName === TEST_ROOM_NAME;
-    this.state = new ArenaState();
+    if (!this.testMode) {
+      const parsed = parseRoomOptions(options);
+      this.mode = parsed.mode;
+      this.teamCount = parsed.teamCount;
+      this.state = new ArenaState();
+      this.state.mode = parsed.mode;
+      this.state.teamCount = parsed.teamCount;
+      const code = await allocateUniqueRoomCode(
+        () => {
+          let candidate = '';
+          for (let i = 0; i < ROOM_CODE_LENGTH; i += 1) {
+            candidate += ROOM_CODE_ALPHABET[randomInt(0, ROOM_CODE_ALPHABET.length)];
+          }
+          return candidate;
+        },
+        async (candidate) => {
+          const existing = await matchMaker.getRoomById(candidate);
+          return existing !== undefined && existing !== null;
+        },
+      );
+      if (code === null) throw new ServerError(500, 'room_code_exhausted');
+      this.roomId = code;
+      try {
+        await this.setPrivate(true);
+      } catch {
+        // Headless tests run without a matchmaker listing.
+      }
+    } else {
+      this.state = new ArenaState();
+      this.state.mode = 'ffa';
+      this.state.teamCount = 0;
+    }
     this.state.phase = 'waiting';
     this.state.connectedPlayers = 0;
     this.state.countdownSecondsLeft = 0;
     this.state.winnerId = -1;
+    this.state.winnerTeamId = -1;
     this.state.endReason = '';
     this.state.ascensionHolderId = -1;
     this.state.ascensionEndsAt = 0;
@@ -211,44 +290,58 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.schedulePatch(next.delayMs);
   }
 
-  override onJoin(client: Client): void {
+  override onJoin(client: Client, options?: unknown): void {
     if (this.testMode) {
       this.joinTestRoom(client);
       return;
     }
-    const canSeat =
-      (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') &&
-      this.seats.size < MAX_PLAYERS;
-    if (canSeat) {
-      const view = new StateView();
-      client.view = view;
-      this.seats.set(client.sessionId, {
-        playerId: null,
-        view,
-        dropped: false,
-        lmbSpellId: DEFAULT_LOADOUT.lmbSpellId,
-        rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
-        username: '',
-      });
-      this.seatOrder.push(client.sessionId);
-    } else {
-      const view = new StateView();
-      client.view = view;
-      this.spectators.set(client.sessionId, view);
+    if (this.seats.size >= MAX_PLAYERS) {
+      throw new ServerError(400, 'Room is full');
+    }
+    const view = new StateView();
+    client.view = view;
+    const rawUsername =
+      typeof options === 'object' && options !== null
+        ? (options as Record<string, unknown>).username
+        : undefined;
+    const username = sanitizeUsername(rawUsername);
+    const seat: SeatBinding = {
+      playerId: null,
+      view,
+      dropped: false,
+      lmbSpellId: DEFAULT_LOADOUT.lmbSpellId,
+      rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
+      username,
+      seatKey: this.allocateSeatKey(),
+    };
+    this.seats.set(client.sessionId, seat);
+    this.seatOrder.push(client.sessionId);
+    if (
+      (this.roomPhase === 'playing' || this.roomPhase === 'overtime') &&
+      this.world !== null &&
+      !this.world.matchEnded
+    ) {
+      // Join-in-progress: new unspawned seat; first-spawn stays button-driven.
+      const player = this.world.addUnspawnedPlayer(client.sessionId);
+      this.world.setLoadout(player.id, seat.lmbSpellId, seat.rmbSpellId);
+      this.world.setUsername(player.id, seat.username);
+      seat.playerId = player.id;
+      seat.dropped = false;
+      const schema = new PlayerSchema();
+      schema.sessionId = client.sessionId;
+      this.playerSchemas.set(player.id, schema);
+      this.state.players.set(String(player.id), schema);
     }
     this.syncState();
     this.sendWelcome(client);
   }
 
   private joinTestRoom(client: Client): void {
+    if (this.seats.size >= MAX_PLAYERS) {
+      throw new ServerError(400, 'Room is full');
+    }
     const view = new StateView();
     client.view = view;
-    if (this.seats.size >= MAX_PLAYERS) {
-      this.spectators.set(client.sessionId, view);
-      this.syncState();
-      this.sendWelcome(client);
-      return;
-    }
     const seat: SeatBinding = {
       playerId: null,
       view,
@@ -256,6 +349,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       lmbSpellId: DEFAULT_LOADOUT.lmbSpellId,
       rmbSpellId: DEFAULT_LOADOUT.rmbSpellId,
       username: '',
+      seatKey: this.allocateSeatKey(),
     };
     this.seats.set(client.sessionId, seat);
     this.seatOrder.push(client.sessionId);
@@ -328,10 +422,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   override onDrop(client: Client): void {
     const sessionId = client.sessionId;
-    if (this.spectators.has(sessionId)) {
-      this.removeSpectator(sessionId);
-      return;
-    }
     if (this.testMode) {
       this.removeTestSeat(sessionId);
       return;
@@ -363,10 +453,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   override onLeave(client: Client): void {
     const sessionId = client.sessionId;
-    if (this.spectators.has(sessionId)) {
-      this.removeSpectator(sessionId);
-      return;
-    }
     if (this.testMode) {
       this.removeTestSeat(sessionId);
       return;
@@ -376,7 +462,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     if (seat.dropped) {
-      this.expireSeat(sessionId);
+      // Transport-drop reservations are owned by onDrop's allowReconnection catch.
       return;
     }
     const active =
@@ -396,12 +482,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     for (const seat of this.seats.values()) {
       seat.view.dispose();
     }
-    for (const view of this.spectators.values()) {
-      view.dispose();
-    }
     this.seats.clear();
     this.seatOrder.length = 0;
-    this.spectators.clear();
     this.playerSchemas.clear();
     this.projectileSchemas.clear();
     this.mobSchemas.clear();
@@ -424,6 +506,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       roomId: this.roomId,
       simulationTickHz: SIM_TICK_HZ,
       seated: this.seats.has(client.sessionId),
+      mode: this.mode,
+      teamCount: this.teamCount,
     };
     client.send(SERVER_MESSAGES.WELCOME, welcome);
   }
@@ -502,10 +586,12 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
           player.username = username;
         }
       }
+      this.syncLobbySeats();
       return;
     }
     if (this.roomPhase === 'waiting' || this.roomPhase === 'countdown') {
       seat.username = username;
+      this.syncLobbySeats();
       return;
     }
     const world = this.world;
@@ -524,6 +610,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       return;
     }
     seat.username = username;
+    this.syncLobbySeats();
   }
 
   private applyTestLoadout(seat: SeatBinding, raw: unknown): void {
@@ -706,6 +793,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.world = new World({ seed: randomInt(0, 0xffffffff) });
     this.clearEntitySchemas();
     this.state.winnerId = -1;
+    this.state.winnerTeamId = -1;
     this.state.endReason = '';
     this.roomPhase = 'playing';
     this.countdownRemaining = 0;
@@ -762,25 +850,35 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.world = null;
     this.clearEntitySchemas();
     this.state.winnerId = -1;
+    this.state.winnerTeamId = -1;
     this.state.endReason = '';
     this.roomPhase = 'waiting';
     this.countdownRemaining = 0;
     this.resultHoldRemaining = 0;
 
-    for (const seat of this.seats.values()) {
+    for (const [sessionId, seat] of [...this.seats]) {
+      if (seat.dropped) {
+        this.seats.delete(sessionId);
+        const orderIndex = this.seatOrder.indexOf(sessionId);
+        if (orderIndex >= 0) {
+          this.seatOrder.splice(orderIndex, 1);
+        }
+        seat.view.dispose();
+        continue;
+      }
       seat.playerId = null;
       seat.dropped = false;
     }
     for (const client of this.clients) {
+      const seat = this.seats.get(client.sessionId);
+      if (seat === undefined) {
+        continue;
+      }
       const fresh = new StateView();
       client.view = fresh;
-      const seat = this.seats.get(client.sessionId);
-      if (seat !== undefined) {
-        seat.view = fresh;
-      } else if (this.spectators.has(client.sessionId)) {
-        this.spectators.set(client.sessionId, fresh);
-      }
+      seat.view = fresh;
     }
+    this.syncState();
   }
 
   private expireSeat(sessionId: string): void {
@@ -862,14 +960,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.syncState();
   }
 
-  private removeSpectator(sessionId: string): void {
-    const view = this.spectators.get(sessionId);
-    if (view !== undefined) {
-      view.dispose();
-      this.spectators.delete(sessionId);
-    }
-  }
-
   private evaluateEndAfterRemoval(): void {
     const world = this.world;
     if (
@@ -903,11 +993,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     for (const seat of this.seats.values()) {
       if (seat.view.has(schema)) {
         seat.view.remove(schema);
-      }
-    }
-    for (const view of this.spectators.values()) {
-      if (view.has(schema)) {
-        view.remove(schema);
       }
     }
   }
@@ -958,8 +1043,41 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     });
   }
 
+  private allocateSeatKey(): string {
+    const key = String(this.nextSeatKey);
+    this.nextSeatKey += 1;
+    return key;
+  }
+
+  private syncLobbySeats(): void {
+    // ADR-005 §1 / RULES §8.4: the lobby roster is lobby-only.
+    if (this.roomPhase === 'playing' || this.roomPhase === 'overtime') {
+      this.state.seats.clear();
+      return;
+    }
+    const active = new Set<string>();
+    for (const seat of this.seats.values()) {
+      active.add(seat.seatKey);
+      let entry = this.state.seats.get(seat.seatKey);
+      if (entry === undefined) {
+        entry = new SeatSchema();
+        entry.teamId = 255;
+        entry.username = seat.username;
+        this.state.seats.set(seat.seatKey, entry);
+      } else if (entry.username !== seat.username) {
+        entry.username = seat.username;
+      }
+    }
+    for (const key of [...this.state.seats.keys()]) {
+      if (!active.has(key)) {
+        this.state.seats.delete(key);
+      }
+    }
+  }
+
   private syncState(): void {
     this.state.connectedPlayers = this.seats.size;
+    this.syncLobbySeats();
     const world = this.world;
 
     if (world === null) {
@@ -971,10 +1089,10 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
           ? Math.max(0, this.countdownRemaining)
           : 0;
       this.state.winnerId = -1;
+      this.state.winnerTeamId = -1;
       this.state.endReason = '';
       this.state.archonWarning = false;
       this.resetStoneSchemas();
-      this.refreshSpectatorViews();
       return;
     }
 
@@ -984,6 +1102,8 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.state.countdownSecondsLeft = 0;
     this.state.winnerId =
       world.matchEnded && world.winnerId !== null ? world.winnerId : -1;
+    // FEAT-017 sets the winning team in Squads.
+    this.state.winnerTeamId = -1;
     this.state.endReason = world.endReason ?? '';
     this.state.ascensionHolderId = world.ascension?.holderId ?? -1;
     this.state.ascensionEndsAt = world.ascension?.endsAt ?? 0;
@@ -1270,17 +1390,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     });
   }
 
-  private refreshSpectatorViews(): void {
-    for (const view of this.spectators.values()) {
-      for (const schema of this.playerSchemas.values()) {
-        if (view.has(schema)) view.remove(schema);
-      }
-      for (const schema of this.projectileSchemas.values()) {
-        if (view.has(schema)) view.remove(schema);
-      }
-    }
-  }
-
   private updateClientViews(world: World): void {
     for (const seat of this.seats.values()) {
       if (seat.playerId === null) continue;
@@ -1395,46 +1504,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
           Math.hypot(projectile.x - viewer.x, projectile.y - viewer.y) <=
             visionRadius + projectile.radius + 40;
         this.setSchemaVisible(seat.view, schema, visible);
-      }
-    }
-
-    for (const view of this.spectators.values()) {
-      for (const [playerId, schema] of this.playerSchemas) {
-        const player = world.players.get(playerId);
-        this.setSchemaVisible(view, schema, player?.spawned === true);
-      }
-      for (const schema of this.projectileSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.mobSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.wallSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.dropSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.puddleSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.cinderFieldSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.cinderBlastSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.stompPulseSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.fuseSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.hookSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
-      }
-      for (const schema of this.mobProjectileSchemas.values()) {
-        this.setSchemaVisible(view, schema, true);
       }
     }
   }

@@ -198,6 +198,19 @@ export const StoneSchema = schema(
 export type StoneSchema = SchemaType<typeof StoneSchema>;
 
 /**
+ * Lobby seat keyed by client sessionId. `teamId` of 255 means "no team".
+ * Always synced so every client can render the lobby roster.
+ */
+export const SeatSchema = schema(
+  {
+    username: t.string(),
+    teamId: t.uint8(),
+  },
+  'SeatSchema',
+);
+export type SeatSchema = SchemaType<typeof SeatSchema>;
+
+/**
  * Transport-only projection of the arena. Global fields are shared with every
  * client; entity maps are filtered per client through StateView.
  */
@@ -213,6 +226,10 @@ export const ArenaState = schema(
     ascensionHolderId: t.int32(),
     ascensionEndsAt: t.number(),
     archonWarning: t.boolean(),
+    mode: t.string(),
+    teamCount: t.uint8(),
+    winnerTeamId: t.int32(),
+    seats: t.map(SeatSchema),
     players: t.map(PlayerSchema).view(),
     projectiles: t.map(ProjectileSchema).view(),
     mobs: t.map(MobSchema).view(),

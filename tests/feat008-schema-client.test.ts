@@ -92,13 +92,13 @@ interface SeatInternals {
   lmbSpellId: string;
   rmbSpellId: string;
   username: string;
+  seatKey: string;
 }
 
 interface RoomInternals {
   state: ArenaState;
   world: World | null;
   seats: Map<string, SeatInternals>;
-  spectators: Map<string, StateView>;
   syncState(): void;
 }
 
@@ -110,6 +110,7 @@ function seatFor(playerId: number): SeatInternals {
     lmbSpellId: 'arcane-bolt',
     rmbSpellId: 'runic-wall',
     username: '',
+    seatKey: `synthetic-${playerId}`,
   };
 }
 
@@ -284,7 +285,7 @@ describe('FEAT-008 ArenaState schema + AOI projection', () => {
     expect(state.cinderBlasts.size).toBe(0);
   });
 
-  it('projects cinder fields/blasts with AOI for seats, always for spectators, and cleans up on expiry', () => {
+  it('projects cinder fields/blasts with AOI for seats and cleans up on expiry', () => {
     const room = new ArenaRoom();
     const internals = room as unknown as RoomInternals;
     internals.state = new ArenaState();
@@ -300,10 +301,8 @@ describe('FEAT-008 ArenaState schema + AOI projection', () => {
 
     const nearSeat = seatFor(near.id);
     const farSeat = seatFor(far.id);
-    const spectatorView = new StateView();
     internals.seats.set('near', nearSeat);
     internals.seats.set('far', farSeat);
-    internals.spectators.set('spec', spectatorView);
 
     const detonationX = 560;
     const visionRadius =
@@ -363,8 +362,6 @@ describe('FEAT-008 ArenaState schema + AOI projection', () => {
     expect(nearSeat.view.has(blastSchema)).toBe(true);
     expect(farSeat.view.has(fieldSchema)).toBe(false);
     expect(farSeat.view.has(blastSchema)).toBe(false);
-    expect(spectatorView.has(fieldSchema)).toBe(true);
-    expect(spectatorView.has(blastSchema)).toBe(true);
 
     // Blast lifetime is 0.4 s (12 ticks); step past it but before the 1.0 s
     // field expiry.
@@ -375,10 +372,8 @@ describe('FEAT-008 ArenaState schema + AOI projection', () => {
     expect(internals.state.cinderBlasts.size).toBe(0);
     expect(internals.state.cinderBlasts.get(String(blastSim.id))).toBeUndefined();
     expect(nearSeat.view.has(blastSchema)).toBe(false);
-    expect(spectatorView.has(blastSchema)).toBe(false);
     expect(internals.state.cinderFields.size).toBe(1);
     expect(nearSeat.view.has(fieldSchema)).toBe(true);
-    expect(spectatorView.has(fieldSchema)).toBe(true);
     expect(farSeat.view.has(fieldSchema)).toBe(false);
 
     // Step past both field ticks (+0.5 s and +1.0 s); field is removed.
@@ -390,7 +385,6 @@ describe('FEAT-008 ArenaState schema + AOI projection', () => {
       internals.state.cinderFields.get(String(fieldSim.id)),
     ).toBeUndefined();
     expect(nearSeat.view.has(fieldSchema)).toBe(false);
-    expect(spectatorView.has(fieldSchema)).toBe(false);
   });
 });
 

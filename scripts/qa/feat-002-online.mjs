@@ -86,9 +86,10 @@ const expectedRmbCooldown = RMB_SPELLS[rmbSpellId].cooldownSec;
 
 const clientA = new Client(endpoint);
 const clientB = new Client(endpoint);
-const roomA = await clientA.joinOrCreate(ROOM_NAME);
+// Arena rooms are private: A creates the room, B joins with its room code.
+const roomA = await clientA.create(ROOM_NAME, { mode: 'ffa', username: 'A' });
 const welcomeA = welcomePromise(roomA, 'client A');
-const roomB = await clientB.joinOrCreate(ROOM_NAME);
+const roomB = await clientB.joinById(roomA.roomId, { username: 'B' });
 const welcomeB = welcomePromise(roomB, 'client B');
 
 const evidence = {};

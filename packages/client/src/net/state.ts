@@ -150,6 +150,11 @@ export interface ClientStoneState {
   readonly holderId: number;
 }
 
+export interface ClientSeatState {
+  readonly username: string;
+  readonly teamId: number;
+}
+
 export interface ClientState {
   readonly tick: number;
   readonly simulationTime: number;
@@ -174,6 +179,11 @@ export interface ClientState {
   readonly hooks: ClientMap<ClientHookState>;
   readonly mobProjectiles: ClientMap<ClientMobProjectileState>;
   readonly stones: { forEach(callback: (value: ClientStoneState) => void): void };
+  // Optional so legacy fixtures still type-check; absent until the lobby
+  // schema is synced.
+  readonly seats?: ClientMap<ClientSeatState>;
+  readonly mode?: string;
+  readonly winnerTeamId?: number;
 }
 
 export interface PlayerSample {

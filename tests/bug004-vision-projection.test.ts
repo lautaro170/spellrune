@@ -28,6 +28,7 @@ interface SeatInternals {
   lmbSpellId: string;
   rmbSpellId: string;
   username: string;
+  seatKey: string;
 }
 
 interface RoomInternals {
@@ -45,6 +46,7 @@ function seatFor(playerId: number): SeatInternals {
     lmbSpellId: 'arcane-bolt',
     rmbSpellId: 'runic-wall',
     username: '',
+    seatKey: `synthetic-${playerId}`,
   };
 }
 

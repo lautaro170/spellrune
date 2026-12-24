@@ -98,8 +98,32 @@
     <footer class="hud hud--bottom">
       <p>WASD move · Mouse aim · LMB / RMB cast · Space dash · 1–4 drop rune</p>
     </footer>
+    <section id="home-screen" class="home-screen" aria-label="Main menu" hidden>
+      <div class="home-screen__panel">
+        <p class="eyebrow">Spellrune</p>
+        <h1>Philosopher's Stone Arena</h1>
+        <label class="home-screen__label" for="home-username-input">Username</label>
+        <input id="home-username-input" class="username-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="Enter username" />
+        <button id="home-create-button" class="lobby-button" type="button">Create room</button>
+        <div class="home-screen__row">
+          <input id="home-join-code" class="home-screen__code" type="text" maxlength="6" autocomplete="off" spellcheck="false" placeholder="Room code" aria-label="Room code" />
+          <button id="home-join-button" class="lobby-button" type="button">Join room</button>
+        </div>
+        <p id="home-error" class="home-screen__error" role="alert" hidden></p>
+        <p class="home-screen__hint">Create a private room and share its 6-character code.</p>
+      </div>
+    </section>
     <section id="overlay" class="overlay" aria-label="Loadout and spawn" aria-hidden="true">
       <div class="overlay__panel">
+        <div id="lobby-info" class="lobby-info" hidden>
+          <div class="lobby-info__row">
+            <span class="overlay__label">Room code</span>
+            <code id="lobby-room-code" class="lobby-info__code">—</code>
+            <button id="copy-room-code-button" class="lobby-button lobby-button--small" type="button">Copy</button>
+          </div>
+          <p id="lobby-status" class="lobby-info__status">Free-for-all</p>
+          <ul id="lobby-players" class="lobby-info__players"></ul>
+        </div>
         <div class="overlay__grid">
           <div class="overlay__side">
             <h2 class="overlay__heading">LMB Primary</h2>
@@ -126,9 +150,12 @@
           <span class="overlay__label">Equipped runes</span>
           <div id="overlay-runes" class="runes"></div>
         </div>
-        <button id="revive-button" class="revive-button" type="button" disabled>
-          Waiting for match to start
-        </button>
+        <div class="overlay__actions">
+          <button id="revive-button" class="revive-button" type="button" disabled>
+            Waiting for match to start
+          </button>
+          <button id="leave-room-button" class="leave-room-button" type="button">Leave room</button>
+        </div>
       </div>
     </section>
     <script type="module" src="/src/main.ts"></script>

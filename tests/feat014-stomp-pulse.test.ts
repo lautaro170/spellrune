@@ -101,13 +101,13 @@ interface SeatInternals {
   lmbSpellId: string;
   rmbSpellId: string;
   username: string;
+  seatKey: string;
 }
 
 interface RoomInternals {
   state: ArenaState;
   world: World | null;
   seats: Map<string, SeatInternals>;
-  spectators: Map<string, StateView>;
   syncState(): void;
 }
 
@@ -119,6 +119,7 @@ function seatFor(playerId: number): SeatInternals {
     lmbSpellId: 'arcane-bolt',
     rmbSpellId: 'runic-wall',
     username: '',
+    seatKey: `synthetic-${playerId}`,
   };
 }
 
@@ -255,7 +256,7 @@ describe('FEAT-014 Star Dust cast pulse simulation', () => {
   });
 });
 
-describe('FEAT-014 StompPulse schema, AOI, and spectator projection', () => {
+describe('FEAT-014 StompPulse schema and AOI projection', () => {
   it('exposes StompPulseSchema fields on ArenaState', () => {
     const pulse = new StompPulseSchema();
     pulse.x = 50;
@@ -273,7 +274,7 @@ describe('FEAT-014 StompPulse schema, AOI, and spectator projection', () => {
     expect(state.stompPulses.size).toBe(0);
   });
 
-  it('shows the pulse to near seats and spectators, hides it from far seats, and cleans up on expiry', () => {
+  it('shows the pulse to near seats, hides it from far seats, and cleans up on expiry', () => {
     const room = new ArenaRoom();
     const internals = room as unknown as RoomInternals;
     internals.state = new ArenaState();
@@ -288,10 +289,8 @@ describe('FEAT-014 StompPulse schema, AOI, and spectator projection', () => {
 
     const nearSeat = seatFor(near.id);
     const farSeat = seatFor(far.id);
-    const spectatorView = new StateView();
     internals.seats.set('near', nearSeat);
     internals.seats.set('far', farSeat);
-    internals.spectators.set('spec', spectatorView);
 
     const visionRadius =
       BASE_AOI_RADIUS * near.stats.visionMultiplier + BASE_STATS.radius * 0.5;
@@ -322,7 +321,6 @@ describe('FEAT-014 StompPulse schema, AOI, and spectator projection', () => {
 
     expect(nearSeat.view.has(pulseSchema)).toBe(true);
     expect(farSeat.view.has(pulseSchema)).toBe(false);
-    expect(spectatorView.has(pulseSchema)).toBe(true);
 
     // Expire the pulse and verify schema-map deletion + view cleanup.
     stepMany(world, 11);
@@ -333,7 +331,6 @@ describe('FEAT-014 StompPulse schema, AOI, and spectator projection', () => {
       internals.state.stompPulses.get(String(pulseSim.id)),
     ).toBeUndefined();
     expect(nearSeat.view.has(pulseSchema)).toBe(false);
-    expect(spectatorView.has(pulseSchema)).toBe(false);
   });
 });
 
