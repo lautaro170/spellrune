@@ -4,6 +4,7 @@ import {
   InterpolationBuffer,
   OWN_PROJECTILE_MAX_EXTRAPOLATION_SEC,
   extractSnapshot,
+  findLocalPlayer,
   type ClientCinderBlastState,
   type ClientCinderFieldState,
   type ClientProjectileState,
@@ -309,5 +310,59 @@ describe('InterpolationBuffer', () => {
     const sampled = buffer.sample('1');
     expect(sampled.players).toHaveLength(0);
     expect(sampled.projectiles).toHaveLength(0);
+  });
+});
+
+describe('lobby-shaped state (view-filtered maps omitted)', () => {
+  // Colyseus schema v5 omits every `.view()`-filtered map from the decoded
+  // state until at least one entity is view-visible, so the first lobby state
+  // carries only scalars plus the global `seats` and `stones` maps.
+  function lobbyWireState(): ClientState {
+    return {
+      tick: 0,
+      simulationTime: 0,
+      phase: 'waiting',
+      connectedPlayers: 1,
+      countdownSecondsLeft: 0,
+      winnerId: -1,
+      endReason: '',
+      ascensionHolderId: -1,
+      ascensionEndsAt: 0,
+      archonWarning: false,
+      mode: 'ffa',
+      teamCount: 0,
+      winnerTeamId: -1,
+      seats: new Map([['seat-0', { username: 'Ada', teamId: 255 }]]),
+      stones: new Map(),
+    } as unknown as ClientState;
+  }
+
+  it('findLocalPlayer returns null without throwing when players is undefined', () => {
+    const state = lobbyWireState();
+    expect(state.players).toBeUndefined();
+    expect(findLocalPlayer(state, 'sess-0')).toBeNull();
+  });
+
+  it('extractSnapshot yields empty players, projectiles and extras without throwing', () => {
+    const state = lobbyWireState();
+    expect(state.projectiles).toBeUndefined();
+    const snapshot = extractSnapshot(state);
+    expect(snapshot.tick).toBe(0);
+    expect(snapshot.simulationTime).toBe(0);
+    expect(snapshot.players.size).toBe(0);
+    expect(snapshot.projectiles.size).toBe(0);
+    expect(snapshot.extras).toEqual({
+      mobs: [],
+      walls: [],
+      drops: [],
+      puddles: [],
+      cinderFields: [],
+      cinderBlasts: [],
+      stompPulses: [],
+      stones: [],
+      fuses: [],
+      hooks: [],
+      mobProjectiles: [],
+    });
   });
 });

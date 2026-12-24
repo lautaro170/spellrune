@@ -44,6 +44,8 @@ interface RoomInternals {
   world: World | null;
   seats: Map<string, SeatInternals>;
   seatOrder: string[];
+  clients: FakeClient[];
+  flushPendingWelcomes(): void;
   handleLoadout(sessionId: string, raw: unknown): void;
   handleUsername(sessionId: string, raw: unknown): void;
   handleRevive(sessionId: string): void;
@@ -102,6 +104,7 @@ describe('FEAT-016 room admission', () => {
     const room = await createRoom();
     const internals = internalsOf(room);
     const client = fakeClient('wait-1');
+    internals.clients.push(client);
 
     room.onJoin(asClient(client), { username: 'Ada' });
 
@@ -118,6 +121,13 @@ describe('FEAT-016 room admission', () => {
     expect(entry?.username).toBe('Ada');
     expect(entry?.teamId).toBe(255);
     expect(internals.state.connectedPlayers).toBe(1);
+    // Welcome is deferred to the next fixed tick so the client can register
+    // its message handlers after the join handshake completes.
+    expect(client.send).not.toHaveBeenCalledWith(
+      SERVER_MESSAGES.WELCOME,
+      expect.anything(),
+    );
+    internals.flushPendingWelcomes();
     expect(client.send).toHaveBeenCalledWith(
       SERVER_MESSAGES.WELCOME,
       expect.objectContaining({ seated: true, mode: 'ffa', teamCount: 0 }),
@@ -134,6 +144,7 @@ describe('FEAT-016 room admission', () => {
     });
     internals.world = world;
     const client = fakeClient('late-1');
+    internals.clients.push(client);
 
     room.onJoin(asClient(client), { username: 'Late' });
 
@@ -156,6 +167,7 @@ describe('FEAT-016 room admission', () => {
     expect(internals.state.connectedPlayers).toBe(1);
     // RULES §8.4: the lobby roster is lobby-only; a live match exposes none.
     expect(internals.state.seats.size).toBe(0);
+    internals.flushPendingWelcomes();
     expect(client.send).toHaveBeenCalledWith(
       SERVER_MESSAGES.WELCOME,
       expect.objectContaining({ seated: true }),
@@ -226,6 +238,7 @@ describe('FEAT-016 room admission', () => {
     track(room);
     const internals = internalsOf(room);
     const first = fakeClient('test-0');
+    internals.clients.push(first);
 
     room.onJoin(asClient(first));
     expect(internals.seats.size).toBe(1);
@@ -234,6 +247,7 @@ describe('FEAT-016 room admission', () => {
     expect(internals.state.seats.size).toBe(0);
     expect(lobbySeatKey(internals, 'test-0')).not.toBe('test-0');
     expect(internals.state.connectedPlayers).toBe(1);
+    internals.flushPendingWelcomes();
     expect(first.send).toHaveBeenCalledWith(
       SERVER_MESSAGES.WELCOME,
       expect.objectContaining({ seated: true }),

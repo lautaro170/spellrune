@@ -140,6 +140,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
 
   private readonly seats = new Map<string, SeatBinding>();
   private readonly seatOrder: string[] = [];
+  private readonly pendingWelcome = new Set<string>();
   private nextSeatKey = 0;
   private readonly playerSchemas = new Map<number, PlayerSchema>();
   private readonly projectileSchemas = new Map<number, ProjectileSchema>();
@@ -252,6 +253,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     });
 
     this.setFixedTimestep((context) => {
+      // Welcomes are deferred to the next tick so clients have registered
+      // their message handlers after the join handshake completes.
+      this.flushPendingWelcomes();
       this.tickRoom(context.dt);
       this.syncState();
     }, SIM_TICK_HZ);
@@ -344,7 +348,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       this.state.players.set(String(player.id), schema);
     }
     this.syncState();
-    this.sendWelcome(client);
+    this.pendingWelcome.add(client.sessionId);
   }
 
   private joinTestRoom(client: Client): void {
@@ -376,7 +380,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.countdownRemaining = 0;
     this.resultHoldRemaining = 0;
     this.syncState();
-    this.sendWelcome(client);
+    this.pendingWelcome.add(client.sessionId);
   }
 
   private ensureTestWorld(): World {
@@ -428,6 +432,9 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     if (this.world !== null && seat.playerId !== null) {
       this.world.reconnectPlayer(seat.playerId);
     }
+    // Welcome is sent immediately on reconnect (handlers are already
+    // registered); drop any pending next-tick welcome to avoid a duplicate.
+    this.pendingWelcome.delete(client.sessionId);
     this.sendWelcome(client);
     this.syncState();
   }
@@ -496,6 +503,7 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     }
     this.seats.clear();
     this.seatOrder.length = 0;
+    this.pendingWelcome.clear();
     this.playerSchemas.clear();
     this.projectileSchemas.clear();
     this.mobSchemas.clear();
@@ -511,6 +519,21 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
     this.allySchemas.clear();
     this.world = null;
     this.testDummyId = null;
+  }
+
+  private flushPendingWelcomes(): void {
+    if (this.pendingWelcome.size === 0) return;
+    const ids = [...this.pendingWelcome];
+    this.pendingWelcome.clear();
+    for (const client of this.clients) {
+      if (!ids.includes(client.sessionId)) continue;
+      try {
+        this.sendWelcome(client);
+      } catch {
+        // A closed socket must not starve other pending welcomes or escape
+        // the fixed-timestep callback.
+      }
+    }
   }
 
   private sendWelcome(client: Client): void {

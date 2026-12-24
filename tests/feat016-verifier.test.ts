@@ -69,6 +69,7 @@ interface RoomInternals {
   startMatch(): void;
   resetToLobby(): void;
   expireSeat(sessionId: string): void;
+  flushPendingWelcomes(): void;
   syncState(): void;
 }
 
@@ -202,10 +203,12 @@ describe('FEAT-016 verifier: room code and options', () => {
     const room = await createRoom();
     const internals = internalsOf(room);
     const client = fakeClient('sess-verifier-secret-0x9f3a');
+    internals.clients.push(client);
     room.onJoin(asClient(client), { username: 'Ada' });
     const seat = seatOf(internals, client.sessionId);
     expect(seat.seatKey).not.toContain(client.sessionId);
     expect(room.roomId).not.toContain(client.sessionId);
+    internals.flushPendingWelcomes();
     expect(client.send).toHaveBeenCalledWith(
       SERVER_MESSAGES.WELCOME,
       expect.objectContaining({
@@ -470,7 +473,9 @@ describe('FEAT-016 verifier: admission', () => {
     for (let i = 0; i < MAX_PLAYERS; i += 1) {
       const client = fakeClient(`test-${i}`);
       clients.push(client);
+      internals.clients.push(client);
       room.onJoin(asClient(client));
+      internals.flushPendingWelcomes();
       expect(client.send).toHaveBeenCalledWith(
         SERVER_MESSAGES.WELCOME,
         expect.objectContaining({ seated: true }),

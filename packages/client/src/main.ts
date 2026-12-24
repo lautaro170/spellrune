@@ -470,8 +470,16 @@ async function bootstrap(): Promise<void> {
   }
 
   let localTeamId: number | null = null;
-  async function enterRoom(room: Room, testMode: boolean): Promise<void> {
+  async function enterRoom(
+    room: Room,
+    testMode: boolean,
+    renderer: SceneRenderer,
+  ): Promise<void> {
   localTeamId = null;
+  // FEAT-016 removed spectators: every successfully joined client holds a seat
+  // (unseated joins are rejected), so inputs and overlay are usable immediately
+  // even if the `welcome` message is missed.
+  isSeated = true;
   let lastLobbySignature: string | null = null;
   let leaving = false;
   const lmbButtons = new Map<LmbSpellId, HTMLButtonElement>();
@@ -536,7 +544,6 @@ async function bootstrap(): Promise<void> {
     writeTestRuneSelects();
   }
 
-  const renderer = await SceneRenderer.create(host);
   const interpolation = new InterpolationBuffer();
   const minimapThrottle = new IntervalThrottle(100);
   const pointerOverHud = new PointerOverHudState();
@@ -774,6 +781,12 @@ async function bootstrap(): Promise<void> {
     updateOverlay(latestLocal);
   });
   room.onMessage('*', () => undefined);
+  // The server defers `welcome` to the next fixed tick, but the handshake may
+  // complete before these handlers are registered; prime identity and loadout
+  // directly so seating never depends on that message (duplicate sends are
+  // idempotent).
+  sendUsername();
+  sendLoadout();
 
   function sendUsername(): void {
     if (!connected) return;
@@ -1494,11 +1507,29 @@ async function bootstrap(): Promise<void> {
 
   const client = new Client(SERVER_URL);
 
+  // Create the renderer BEFORE sending the join request so enterRoom can bind
+  // every room.on* handler synchronously when the join promise resolves; the
+  // server flushes `welcome` on its next 30 Hz tick, which must not race the
+  // (multi-frame) Pixi init. Memoized so a failed join retry reuses it.
+  let rendererPromise: Promise<SceneRenderer> | null = null;
+  const getRenderer = async (): Promise<SceneRenderer> => {
+    if (rendererPromise === null) {
+      rendererPromise = SceneRenderer.create(host);
+    }
+    try {
+      return await rendererPromise;
+    } catch (error) {
+      rendererPromise = null;
+      throw error;
+    }
+  };
+
   if (route.kind === 'test') {
     statusElement.textContent = 'Connecting…';
     try {
+      const renderer = await getRenderer();
       const room = await client.joinOrCreate(TEST_ROOM_NAME, {});
-      await enterRoom(room, true);
+      await enterRoom(room, true, renderer);
     } catch (error) {
       console.error(error);
       statusElement.textContent = 'Connection failed — is the server running?';
@@ -1594,6 +1625,7 @@ async function bootstrap(): Promise<void> {
               username: normalizedUsername,
             }
           : { mode: 'ffa', username: normalizedUsername };
+      const renderer = await getRenderer();
       const room =
         joinCode === null
           ? await client.create(ROOM_NAME, createOptions)
@@ -1601,7 +1633,7 @@ async function bootstrap(): Promise<void> {
               username: normalizedUsername,
             });
       homeScreen.hidden = true;
-      await enterRoom(room, false);
+      await enterRoom(room, false, renderer);
     } catch (error) {
       console.error(error);
       homeScreen.hidden = false;

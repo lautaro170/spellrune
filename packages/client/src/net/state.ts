@@ -175,18 +175,21 @@ export interface ClientState {
   readonly ascensionHolderId: number;
   readonly ascensionEndsAt: number;
   readonly archonWarning: boolean;
-  readonly players: ClientMap<ClientPlayerState>;
-  readonly projectiles: ClientMap<ClientProjectileState>;
-  readonly mobs: ClientMap<ClientMobState>;
-  readonly walls: ClientMap<ClientWallState>;
-  readonly drops: ClientMap<ClientDropState>;
-  readonly puddles: ClientMap<ClientPuddleState>;
-  readonly cinderFields: ClientMap<ClientCinderFieldState>;
-  readonly cinderBlasts: ClientMap<ClientCinderBlastState>;
+  // Colyseus schema v5 omits `.view()`-filtered maps from the decoded state
+  // until an entity becomes view-visible; in the lobby every entity map is
+  // absent. Global fields (seats, stones, scalars) are always present.
+  readonly players?: ClientMap<ClientPlayerState>;
+  readonly projectiles?: ClientMap<ClientProjectileState>;
+  readonly mobs?: ClientMap<ClientMobState>;
+  readonly walls?: ClientMap<ClientWallState>;
+  readonly drops?: ClientMap<ClientDropState>;
+  readonly puddles?: ClientMap<ClientPuddleState>;
+  readonly cinderFields?: ClientMap<ClientCinderFieldState>;
+  readonly cinderBlasts?: ClientMap<ClientCinderBlastState>;
   readonly stompPulses?: ClientMap<ClientStompPulseState>;
-  readonly fuses: ClientMap<ClientFuseState>;
-  readonly hooks: ClientMap<ClientHookState>;
-  readonly mobProjectiles: ClientMap<ClientMobProjectileState>;
+  readonly fuses?: ClientMap<ClientFuseState>;
+  readonly hooks?: ClientMap<ClientHookState>;
+  readonly mobProjectiles?: ClientMap<ClientMobProjectileState>;
   readonly stones: { forEach(callback: (value: ClientStoneState) => void): void };
   // Optional so legacy fixtures still type-check; absent until the lobby
   // schema is synced.
@@ -249,7 +252,7 @@ export function findLocalPlayer(
   sessionId: string,
 ): { key: string; player: ClientPlayerState } | null {
   let result: { key: string; player: ClientPlayerState } | null = null;
-  state.players.forEach((player, key) => {
+  state.players?.forEach((player, key) => {
     if (player.sessionId === sessionId) {
       result = { key, player };
     }
@@ -259,7 +262,7 @@ export function findLocalPlayer(
 
 export function extractSnapshot(state: ClientState): StateSnapshot {
   const players = new Map<string, PlayerSample>();
-  state.players.forEach((player, key) => {
+  state.players?.forEach((player, key) => {
     players.set(key, {
       x: player.x,
       y: player.y,
@@ -271,7 +274,7 @@ export function extractSnapshot(state: ClientState): StateSnapshot {
   });
 
   const projectiles = new Map<string, ProjectileSample>();
-  state.projectiles.forEach((projectile, key) => {
+  state.projectiles?.forEach((projectile, key) => {
     projectiles.set(key, {
       x: projectile.x,
       y: projectile.y,
