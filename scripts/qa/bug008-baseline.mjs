@@ -110,7 +110,7 @@ try {
         moveY: 1,
         aimX: 0,
         aimY: 0,
-        swapSlot: null,
+        slotKey: null,
       });
       await sleep(33);
     }
@@ -122,7 +122,7 @@ try {
       moveY: 0,
       aimX: 0,
       aimY: 0,
-      swapSlot: null,
+      slotKey: null,
     });
     await sleep(100);
   } else {
@@ -251,7 +251,7 @@ try {
       moveY: 0,
       aimX: aim.x,
       aimY: aim.y,
-      swapSlot: null,
+      slotKey: null,
     };
     const mySeq = seq;
     seq += 1;

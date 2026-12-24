@@ -24,7 +24,7 @@ function frame(seq: number, tick: number, mode: 'a' | 'b'): InputFrame {
     moveY: Math.round(Math.sin(angle * 1.3) * 100) / 100,
     aimX: 500 * Math.cos(angle * 1.7),
     aimY: 500 * Math.sin(angle * 1.7),
-    swapSlot: null,
+    slotKey: null,
   };
 }
 

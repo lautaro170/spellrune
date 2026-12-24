@@ -21,7 +21,7 @@ function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
     moveY: 0,
     aimX: 500,
     aimY: 0,
-    swapSlot: null,
+    slotKey: null,
     ...overrides,
   };
 }
@@ -140,7 +140,7 @@ describe('death drops', () => {
   });
 });
 
-describe('pickup and swap', () => {
+describe('pickup and rune drop', () => {
   it('auto-equips a dropped rune into an empty slot on walk-over', () => {
     const world = new World({ seed: 7, mapData: OPEN_MAP });
     const owner = world.addPlayer('owner', { x: 0, y: 0 });
@@ -158,39 +158,33 @@ describe('pickup and swap', () => {
     });
   });
 
-  it('swaps the nearest ground rune into a chosen slot when all four slots are full', () => {
+  it('drops the addressed slot rune at the player centre with a self-pickup guard', () => {
     const world = new World({ seed: 7, mapData: OPEN_MAP });
-    const dropper = world.addPlayer('dropper', { x: 0, y: 0 });
-    const swapper = world.addPlayer('swapper', { x: 0, y: 200 });
-    for (const runeId of [
-      'long-dash',
-      'efficient-dash',
-      'second-wind',
-      'hawk-eye',
-    ] as const) {
-      world.grantRune(swapper.id, runeId);
-    }
-    world.grantRune(dropper.id, 'ricochet');
-    world.dropEquippedRune(dropper, 'ricochet', {
-      x: swapper.x,
-      y: swapper.y,
-    });
+    const dropper = world.addPlayer('dropper', { x: 50, y: 60 });
+    world.grantRune(dropper.id, 'ricochet', 1);
+    world.grantRune(dropper.id, 'long-dash', 2);
 
-    world.enqueueInput(swapper.id, input(0, { swapSlot: 1 }));
+    world.enqueueInput(dropper.id, input(0, { slotKey: 2 }));
     world.step(SIM_DT_SEC);
 
-    expect(swapper.runes[1]).toBe('ricochet');
-    expect(world.runePool.locationOf('ricochet')).toEqual({
-      kind: 'equipped',
-      playerId: swapper.id,
+    expect(dropper.runes).toEqual([null, 'ricochet', null, null]);
+    expect(world.drops.size).toBe(1);
+    const drop = [...world.drops.values()][0];
+    expect(drop).toMatchObject({
+      kind: 'rune',
+      runeId: 'long-dash',
+      x: 50,
+      y: 60,
+      radius: 12,
+      droppedBy: dropper.id,
     });
-    const droppedOld = [...world.drops.values()].find(
-      (drop) => drop.runeId === 'efficient-dash',
+    expect(drop?.expiresAt).toBeCloseTo(
+      world.now + WORLD.groundDropDespawnSec,
+      9,
     );
-    expect(droppedOld).toBeDefined();
-    expect(world.runePool.locationOf('efficient-dash')).toEqual({
+    expect(world.runePool.locationOf('long-dash')).toEqual({
       kind: 'ground',
-      dropId: droppedOld?.id,
+      dropId: drop?.id,
     });
   });
 });

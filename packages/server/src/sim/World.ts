@@ -499,7 +499,7 @@ export class World {
           moveY: frame.moveY,
           aimX: frame.aimX,
           aimY: frame.aimY,
-          swapSlot: frame.swapSlot ?? newest.swapSlot,
+          slotKey: frame.slotKey ?? newest.slotKey,
         };
       }
     } else {
@@ -526,7 +526,7 @@ export class World {
   }
 
   // -------------------------------------------------------------------------
-  // Rune ownership, drops, pickups, and swaps
+  // Rune ownership, drops, and pickups
   // -------------------------------------------------------------------------
 
   allocateDropId(): number {
@@ -970,6 +970,7 @@ export class World {
     position: Vec2,
     radius: number,
     expiresAt: number | null,
+    droppedBy: number | null = null,
   ): GroundDropSim {
     const safe =
       findNearestOpenFloor(
@@ -987,6 +988,7 @@ export class World {
       y: safe.y,
       radius,
       expiresAt,
+      droppedBy,
     };
     this.drops.set(id, drop);
     return drop;
@@ -1028,11 +1030,15 @@ export class World {
     }
   }
 
-  /** Moves one equipped rune from the player to a ground drop. */
+  /**
+   * Moves one equipped rune from the player to a ground drop. `droppedBy`
+   * arms the self-pickup guard for a voluntary drop; death drops omit it.
+   */
   dropEquippedRune(
     player: PlayerSim,
     runeId: RuneId,
     position: Vec2,
+    droppedBy: number | null = null,
   ): GroundDropSim | null {
     const slot = player.runes.indexOf(runeId);
     if (slot < 0) {
@@ -1052,6 +1058,7 @@ export class World {
       position,
       12,
       this.now + WORLD.groundDropDespawnSec,
+      droppedBy,
     );
     return drop;
   }
@@ -1143,7 +1150,32 @@ export class World {
     }
   }
 
+  /**
+   * D24 self-pickup guard: a voluntary drop keeps its guard while the dropper
+   * overlaps its pickup radius and clears permanently once the dropper's
+   * centre is farther than player.radius + drop.radius. Resolved before the
+   * pickup loop so both happen deterministically in the consequences phase.
+   */
+  private clearSelfPickupGuards(): void {
+    const orderedDrops = [...this.drops.values()].sort((a, b) => a.id - b.id);
+    for (const drop of orderedDrops) {
+      if (drop.droppedBy === null) {
+        continue;
+      }
+      const dropper = this.players.get(drop.droppedBy);
+      if (dropper === undefined) {
+        drop.droppedBy = null;
+        continue;
+      }
+      const distance = Math.hypot(dropper.x - drop.x, dropper.y - drop.y);
+      if (distance > dropper.stats.radius + drop.radius + TIME_EPSILON) {
+        drop.droppedBy = null;
+      }
+    }
+  }
+
   private processPickups(): void {
+    this.clearSelfPickupGuards();
     const orderedDrops = [...this.drops.values()].sort((a, b) => a.id - b.id);
     const orderedPlayers = [...this.players.values()]
       .filter((player) => player.alive)
@@ -1154,6 +1186,9 @@ export class World {
         continue;
       }
       for (const player of orderedPlayers) {
+        if (drop.droppedBy === player.id) {
+          continue;
+        }
         const distance = Math.hypot(player.x - drop.x, player.y - drop.y);
         if (distance > player.stats.radius + drop.radius + TIME_EPSILON) {
           continue;
@@ -1205,58 +1240,31 @@ export class World {
     }
   }
 
-  private trySwapRune(player: PlayerSim, slotIndex: number): boolean {
-    if (slotIndex < 0 || slotIndex > 3) {
+  /**
+   * Rune drop input (RULES §5): drops the rune in `slotIndex` at the player's
+   * centre. Only valid while alive, spawned, and the slot holds a rune;
+   * otherwise a no-op. Allowed while protected, Overloaded, grappled, or
+   * pulled; not a cast, so no cooldown and no protection/timer side effects.
+   */
+  private dropRuneFromSlot(player: PlayerSim, slotIndex: number): boolean {
+    if (!player.alive || !player.spawned) {
       return false;
     }
-    if (player.runes.some((runeId) => runeId === null)) {
+    if (!Number.isInteger(slotIndex) || slotIndex < 0 || slotIndex > 3) {
       return false;
     }
-    const oldRune = player.runes[slotIndex];
-    if (oldRune === null || oldRune === undefined) {
+    const runeId = player.runes[slotIndex];
+    if (runeId === null || runeId === undefined) {
       return false;
     }
-
-    const candidates = [...this.drops.values()]
-      .filter(
-        (drop) =>
-          drop.kind === 'rune' &&
-          drop.runeId !== null &&
-          Math.hypot(drop.x - player.x, drop.y - player.y) <=
-            WORLD.runeSwapRange + TIME_EPSILON,
-      )
-      .sort((a, b) => {
-        const distanceA = Math.hypot(a.x - player.x, a.y - player.y);
-        const distanceB = Math.hypot(b.x - player.x, b.y - player.y);
-        return distanceA - distanceB || a.id - b.id;
-      });
-    const groundDrop = candidates[0];
-    if (groundDrop === undefined || groundDrop.runeId === null) {
-      return false;
-    }
-    const incoming = groundDrop.runeId;
-    if (!this.runePool.equipFromGround(incoming, groundDrop.id, player.id)) {
-      return false;
-    }
-
-    const swappedDropId = this.allocateDropId();
-    if (!this.runePool.moveEquippedToGround(oldRune, player.id, swappedDropId)) {
-      this.runePool.moveEquippedToGround(incoming, player.id, groundDrop.id);
-      return false;
-    }
-    this.drops.delete(groundDrop.id);
-    player.runes[slotIndex] = incoming;
-    this.createDrop(
-      swappedDropId,
-      'rune',
-      oldRune,
-      null,
-      { x: player.x, y: player.y },
-      12,
-      this.now + WORLD.groundDropDespawnSec,
+    return (
+      this.dropEquippedRune(
+        player,
+        runeId,
+        { x: player.x, y: player.y },
+        player.id,
+      ) !== null
     );
-    recomputeStats(player);
-    return true;
   }
 
   /**
@@ -1447,7 +1455,7 @@ export class World {
     let wantsDash = false;
     let wantsLmb = false;
     let wantsRmb = false;
-    let swapSlot: number | null = null;
+    let slotKey: number | null = null;
     let castTarget: Vec2 = {
       x: player.x + fromAngle(player.aimAngle).x * 100,
       y: player.y + fromAngle(player.aimAngle).y * 100,
@@ -1457,7 +1465,7 @@ export class World {
       player.lastProcessedSeq = frame.seq;
       moveX = frame.moveX;
       moveY = frame.moveY;
-      swapSlot = frame.swapSlot;
+      slotKey = frame.slotKey;
 
       const toAimX = frame.aimX - player.x;
       const toAimY = frame.aimY - player.y;
@@ -1538,8 +1546,8 @@ export class World {
         runRmbCastHooks(this, player);
       }
     }
-    if (swapSlot !== null) {
-      this.trySwapRune(player, swapSlot);
+    if (slotKey !== null) {
+      this.dropRuneFromSlot(player, slotKey);
     }
   }
 

@@ -202,7 +202,7 @@ describe('mob collisions and leashing', () => {
       moveY: 0,
       aimX: wisp.x,
       aimY: wisp.y,
-      swapSlot: null,
+      slotKey: null,
     };
     world.enqueueInput(player.id, frame);
     stepMany(world, 10);

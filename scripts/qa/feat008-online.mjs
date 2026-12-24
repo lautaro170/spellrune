@@ -54,7 +54,7 @@ function sendInput({ aimX, aimY, pressedMask, heldMask }) {
     moveY: 0,
     aimX,
     aimY,
-    swapSlot: null,
+    slotKey: null,
   });
   seq += 1;
 }

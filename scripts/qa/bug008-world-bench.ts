@@ -119,7 +119,7 @@ function runScenario(playerCount: number) {
           moveY: 0,
           aimX: target.x,
           aimY: target.y,
-          swapSlot: null,
+          slotKey: null,
         };
         world.enqueueInput(id, frame);
         _castsInput += 1;

@@ -218,7 +218,7 @@ try {
       moveY: 0,
       aimX: lmbAim.x,
       aimY: lmbAim.y,
-      swapSlot: null,
+      slotKey: null,
     });
     seq += 1;
     await sleep(SIM_DT_SEC * 1000);
@@ -288,7 +288,7 @@ try {
     moveY: 0,
     aimX: rmbAim.x,
     aimY: rmbAim.y,
-    swapSlot: null,
+    slotKey: null,
   });
   seq += 1;
   await waitFor(

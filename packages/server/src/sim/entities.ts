@@ -204,6 +204,11 @@ export interface GroundDropSim {
   readonly y: number;
   readonly radius: number;
   readonly expiresAt: number | null;
+  /**
+   * Self-pickup guard (RULES §5 D24): the player who voluntarily dropped this
+   * rune, or null once cleared / for death, PvE, Spark, and Stone drops.
+   */
+  droppedBy: number | null;
 }
 
 export interface PlayerStats {

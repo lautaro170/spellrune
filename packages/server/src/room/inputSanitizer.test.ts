@@ -10,7 +10,7 @@ const VALID: InputFrame = {
   moveY: -0.5,
   aimX: 100,
   aimY: -200,
-  swapSlot: null,
+  slotKey: null,
 };
 
 describe('sanitizeInputFrame', () => {
@@ -28,7 +28,7 @@ describe('sanitizeInputFrame', () => {
         moveY: -9,
         aimX: 99_999,
         aimY: -99_999,
-        swapSlot: 2,
+        slotKey: 2,
       },
       5000,
     );
@@ -40,16 +40,19 @@ describe('sanitizeInputFrame', () => {
     expect(sanitized.moveY).toBe(-1);
     expect(sanitized.aimX).toBe(5000);
     expect(sanitized.aimY).toBe(-5000);
-    expect(sanitized.swapSlot).toBe(2);
+    expect(sanitized.slotKey).toBe(2);
   });
 
-  it('rejects malformed frames, unsafe sequences, and bad swap slots', () => {
+  it('rejects malformed frames, unsafe sequences, and bad slot keys', () => {
     expect(sanitizeInputFrame(null, 5000)).toBeNull();
     expect(sanitizeInputFrame({ ...VALID, moveX: Number.NaN }, 5000)).toBeNull();
     expect(sanitizeInputFrame({ ...VALID, seq: -1 }, 5000)).toBeNull();
     expect(sanitizeInputFrame({ ...VALID, seq: 0x80000000 }, 5000)).toBeNull();
     expect(sanitizeInputFrame({ ...VALID, seq: 1.5 }, 5000)).toBeNull();
-    expect(sanitizeInputFrame({ ...VALID, swapSlot: 4 }, 5000)).toBeNull();
+    expect(sanitizeInputFrame({ ...VALID, slotKey: 4 }, 5000)).toBeNull();
+    expect(sanitizeInputFrame({ ...VALID, slotKey: -1 }, 5000)).toBeNull();
+    expect(sanitizeInputFrame({ ...VALID, slotKey: 1.5 }, 5000)).toBeNull();
+    expect(sanitizeInputFrame({ ...VALID, slotKey: undefined }, 5000)).toBeNull();
     expect(
       sanitizeInputFrame({ ...VALID, aimX: Number.POSITIVE_INFINITY }, 5000),
     ).toBeNull();

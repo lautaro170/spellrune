@@ -2,7 +2,7 @@ import { isValidInputFrame, type InputFrame } from '@spellrune/shared';
 
 const BUTTON_MASK = 0x7;
 const MAX_SEQ = 0x7fffffff;
-const MAX_SWAP_SLOT = 3;
+const MAX_SLOT_KEY = 3;
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -28,10 +28,10 @@ export function sanitizeInputFrame(
     return null;
   }
   if (
-    typeof value.swapSlot === 'number' &&
-    (!Number.isInteger(value.swapSlot) ||
-      value.swapSlot < 0 ||
-      value.swapSlot > MAX_SWAP_SLOT)
+    typeof value.slotKey === 'number' &&
+    (!Number.isInteger(value.slotKey) ||
+      value.slotKey < 0 ||
+      value.slotKey > MAX_SLOT_KEY)
   ) {
     return null;
   }
@@ -44,6 +44,6 @@ export function sanitizeInputFrame(
     moveY: clamp(value.moveY, -1, 1),
     aimX: clamp(value.aimX, -aimLimit, aimLimit),
     aimY: clamp(value.aimY, -aimLimit, aimLimit),
-    swapSlot: value.swapSlot,
+    slotKey: value.slotKey,
   };
 }

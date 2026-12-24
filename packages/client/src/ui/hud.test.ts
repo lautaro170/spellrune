@@ -92,60 +92,48 @@ describe('formatCooldownRemaining', () => {
 });
 
 describe('findHoveredGroundRune', () => {
-  const player = { x: 0, y: 0 };
-
-  it('selects a ground rune within swap range and hover radius', () => {
-    const drop = runeDrop(0, 0, 12, 'ricochet');
-    expect(
-      findHoveredGroundRune([drop], { x: 0, y: 0 }, { x: 0, y: 50 }, 96),
-    ).toBe(drop);
+  it('selects a ground rune under the pointer regardless of player position', () => {
+    const drop = runeDrop(1000, -800, 12, 'ricochet');
+    expect(findHoveredGroundRune([drop], { x: 1000, y: -800 })).toBe(drop);
   });
 
   it('enforces the 20-unit hover margin and the drop radius when larger', () => {
     const small = runeDrop(0, 0, 12, 'ricochet');
-    expect(
-      findHoveredGroundRune([small], { x: 19, y: 0 }, player, 96),
-    ).toBe(small);
-    expect(
-      findHoveredGroundRune([small], { x: 21, y: 0 }, player, 96),
-    ).toBeNull();
+    expect(findHoveredGroundRune([small], { x: 19, y: 0 })).toBe(small);
+    expect(findHoveredGroundRune([small], { x: 20, y: 0 })).toBe(small);
+    expect(findHoveredGroundRune([small], { x: 21, y: 0 })).toBeNull();
 
     const large = runeDrop(0, 0, 30, 'ricochet');
-    expect(
-      findHoveredGroundRune([large], { x: 0, y: 29 }, player, 96),
-    ).toBe(large);
-    expect(
-      findHoveredGroundRune([large], { x: 0, y: 31 }, player, 96),
-    ).toBeNull();
+    expect(findHoveredGroundRune([large], { x: 0, y: 29 })).toBe(large);
+    expect(findHoveredGroundRune([large], { x: 0, y: 31 })).toBeNull();
   });
 
   it('chooses the rune nearest to the pointer', () => {
     const farther = runeDrop(0, 0, 20, 'ricochet');
     const nearer = runeDrop(10, 0, 20, 'hawk-eye');
-    expect(
-      findHoveredGroundRune([farther, nearer], { x: 8, y: 0 }, player, 96),
-    ).toBe(nearer);
-    expect(
-      findHoveredGroundRune([farther, nearer], { x: 2, y: 0 }, player, 96),
-    ).toBe(farther);
+    expect(findHoveredGroundRune([farther, nearer], { x: 8, y: 0 })).toBe(
+      nearer,
+    );
+    expect(findHoveredGroundRune([farther, nearer], { x: 2, y: 0 })).toBe(
+      farther,
+    );
   });
 
-  it('ignores non-rune drops, empty rune IDs, out-of-range runes, and missing players', () => {
+  it('ignores non-rune drops and empty rune IDs', () => {
     const drops = [
       runeDrop(0, 0, 20, 'ricochet', 'spark'),
       runeDrop(0, 0, 20, '', 'rune'),
       runeDrop(0, 0, 20, '', 'stone'),
     ];
-    expect(findHoveredGroundRune(drops, { x: 0, y: 0 }, player, 96)).toBeNull();
+    expect(findHoveredGroundRune(drops, { x: 0, y: 0 })).toBeNull();
 
-    const drop = runeDrop(0, 0, 20, 'ricochet');
-    expect(
-      findHoveredGroundRune([drop], { x: 0, y: 0 }, { x: 96, y: 0 }, 96),
-    ).toBe(drop);
-    expect(
-      findHoveredGroundRune([drop], { x: 0, y: 0 }, { x: 97, y: 0 }, 96),
-    ).toBeNull();
-    expect(findHoveredGroundRune([drop], { x: 0, y: 0 }, null, 96)).toBeNull();
+    const mixed = [
+      runeDrop(0, 0, 20, 'ricochet', 'spark'),
+      runeDrop(0, 0, 20, 'hawk-eye', 'rune'),
+    ];
+    expect(findHoveredGroundRune(mixed, { x: 0, y: 0 })?.runeId).toBe(
+      'hawk-eye',
+    );
   });
 });
 

@@ -138,7 +138,6 @@ export const WORLD = {
   designMapScreens: 5,
   sanctumRadiusFactor: 0.65,
   spatialHashCellSize: 160,
-  runeSwapRange: 96,
   groundDropDespawnSec: 45,
 } as const;
 

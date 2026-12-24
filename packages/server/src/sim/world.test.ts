@@ -27,7 +27,7 @@ function input(
     moveY: 0,
     aimX: 0,
     aimY: 0,
-    swapSlot: null,
+    slotKey: null,
     ...overrides,
   };
 }
@@ -114,14 +114,15 @@ describe('World deterministic core', () => {
           heldMask: seq === 3 ? 1 : 0,
           moveX: seq,
           aimX: seq * 100,
-          swapSlot: seq === 3 ? 1 : null,
+          slotKey: seq === 3 ? 1 : null,
         }),
       );
     }
 
     expect(player.inputQueue).toHaveLength(4);
     // Frames 2 and 3 were merged with incoming frame 4: the held state and
-    // movement come from 4, pressed edges are OR-ed, swap slot is kept.
+    // movement come from 4, pressed edges are OR-ed, and a null incoming
+    // slot key keeps the existing one.
     const newest = player.inputQueue[3];
     expect(newest).toBeDefined();
     if (newest === undefined) return;
@@ -129,7 +130,21 @@ describe('World deterministic core', () => {
     expect(newest.heldMask).toBe(0);
     expect(newest.pressedMask).toBe(INPUT_PRESSED.RMB | INPUT_PRESSED.DASH);
     expect(newest.moveX).toBe(4);
-    expect(newest.swapSlot).toBe(1);
+    expect(newest.slotKey).toBe(1);
+
+    // A non-null incoming slot key wins over the existing one on overflow.
+    // Overflow replaces the queue slot with a new frame object.
+    world.enqueueInput(1, input(5, { slotKey: 2, moveX: 5, aimX: 500 }));
+    const merged = player.inputQueue[3];
+    expect(merged).toBeDefined();
+    if (merged === undefined) return;
+    expect(merged.seq).toBe(5);
+    expect(merged.moveX).toBe(5);
+    expect(merged.aimX).toBe(500);
+    expect(merged.pressedMask).toBe(
+      INPUT_PRESSED.RMB | INPUT_PRESSED.DASH,
+    );
+    expect(merged.slotKey).toBe(2);
   });
 });
 

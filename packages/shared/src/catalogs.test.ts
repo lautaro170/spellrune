@@ -92,18 +92,20 @@ describe('input frame validation', () => {
     moveY: -0.5,
     aimX: 100,
     aimY: 200,
-    swapSlot: null,
+    slotKey: null,
   };
 
-  it('accepts finite frames with a valid swap slot', () => {
+  it('accepts finite frames with a valid slot key', () => {
     expect(isValid(valid)).toBe(true);
-    expect(isValid({ ...valid, swapSlot: 3 })).toBe(true);
+    expect(isValid({ ...valid, slotKey: 3 })).toBe(true);
   });
 
   it('rejects malformed values', () => {
     expect(isValid({ ...valid, seq: -1 })).toBe(false);
     expect(isValid({ ...valid, moveX: Number.NaN })).toBe(false);
-    expect(isValid({ ...valid, swapSlot: 4 })).toBe(false);
+    expect(isValid({ ...valid, slotKey: 4 })).toBe(false);
+    expect(isValid({ ...valid, slotKey: -1 })).toBe(false);
+    expect(isValid({ ...valid, slotKey: undefined })).toBe(false);
     expect(isValidInputFrame(null)).toBe(false);
   });
 });

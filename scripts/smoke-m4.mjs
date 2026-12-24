@@ -119,7 +119,7 @@ for (let tick = 0; tick < SIM_TICK_HZ; tick += 1) {
     moveY: 0,
     aimX: start.x + 1000,
     aimY: start.y,
-    swapSlot: null,
+    slotKey: null,
   });
   seq += 1;
   await sleep(SIM_DT_SEC * 1000);

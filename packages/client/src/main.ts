@@ -14,7 +14,6 @@ import {
   SIM_DT_SEC,
   STARTER_MAP,
   USERNAME_MAX_LENGTH,
-  WORLD,
   isLmbSpellId,
   isRmbSpellId,
   isRuneId,
@@ -127,7 +126,7 @@ function clearGameplayInput(input: InputState): void {
   input.lmbPressed = false;
   input.rmbPressed = false;
   input.dashPressed = false;
-  input.swapSlot = null;
+  input.slotKey = null;
 }
 
 interface InputState {
@@ -138,7 +137,7 @@ interface InputState {
   lmbPressed: boolean;
   rmbPressed: boolean;
   dashPressed: boolean;
-  swapSlot: number | null;
+  slotKey: number | null;
 }
 
 interface UiState {
@@ -512,7 +511,7 @@ async function bootstrap(): Promise<void> {
     lmbPressed: false,
     rmbPressed: false,
     dashPressed: false,
-    swapSlot: null,
+    slotKey: null,
   };
   const refreshPointerOverHud = (): void => {
     pointerOverHud.update(
@@ -1179,13 +1178,13 @@ async function bootstrap(): Promise<void> {
       moveY: strafe,
       aimX: aim.x,
       aimY: aim.y,
-      swapSlot: input.swapSlot as 0 | 1 | 2 | 3 | null,
+      slotKey: input.slotKey as 0 | 1 | 2 | 3 | null,
     };
     inputSeq += 1;
     input.lmbPressed = false;
     input.rmbPressed = false;
     input.dashPressed = false;
-    input.swapSlot = null;
+    input.slotKey = null;
 
     room.send(CLIENT_MESSAGES.INPUT, frame);
     if (predictor !== null && localKey !== null) {
@@ -1292,12 +1291,7 @@ async function bootstrap(): Promise<void> {
       });
     if (groundEligible && groundTarget !== null) {
       const pointerWorld = renderer.screenToWorld(input.pointerX, input.pointerY);
-      const drop = findHoveredGroundRune(
-        sampled.extras.drops,
-        pointerWorld,
-        { x: groundTarget.x, y: groundTarget.y },
-        WORLD.runeSwapRange,
-      );
+      const drop = findHoveredGroundRune(sampled.extras.drops, pointerWorld);
       const info = drop === null ? null : getRuneTooltip(drop.runeId);
       if (info === null) {
         hideTooltip('ground');
@@ -1337,7 +1331,7 @@ function bindInput(
     if (event.code.startsWith('Digit')) {
       const digit = Number(event.code.slice(5));
       if (digit >= 1 && digit <= 4) {
-        input.swapSlot = digit - 1;
+        input.slotKey = digit - 1;
       }
     }
   });

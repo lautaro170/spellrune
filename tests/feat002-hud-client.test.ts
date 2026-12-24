@@ -227,98 +227,43 @@ describe('estimateServerTime', () => {
 });
 
 describe('findHoveredGroundRune', () => {
-  it('returns null when player is null', () => {
-    const drop = runeDrop('ricochet', 10, 10, 8);
-    expect(findHoveredGroundRune([drop], { x: 10, y: 10 }, null, 96)).toBe(
-      null,
-    );
+  it('selects a ground rune under the pointer regardless of distance from any player', () => {
+    const drop = runeDrop('ricochet', 5000, -3000, 8);
+    expect(findHoveredGroundRune([drop], { x: 5000, y: -3000 })).toBe(drop);
   });
 
-  it('accepts swap range boundary 96 and rejects beyond', () => {
-    const atBoundary = runeDrop('ricochet', 96, 0, 8);
-    const player = { x: 0, y: 0 };
-    expect(
-      findHoveredGroundRune([atBoundary], { x: 96, y: 0 }, player, 96),
-    ).toBe(atBoundary);
-
-    const beyond = runeDrop('ricochet', 96.001, 0, 8);
-    expect(findHoveredGroundRune([beyond], { x: 96.001, y: 0 }, player, 96)).toBe(
-      null,
-    );
-  });
-
-  it('uses max(radius, 20) pointer hit radius', () => {
+  it('accepts pointers on the max(radius, 20) hover boundary and rejects beyond', () => {
     const small = runeDrop('ricochet', 100, 0, 8);
-    const player = { x: 0, y: 0 };
-    expect(findHoveredGroundRune([small], { x: 120, y: 0 }, player, 200)).toBe(
-      small,
-    );
-    expect(findHoveredGroundRune([small], { x: 120.001, y: 0 }, player, 200)).toBe(
-      null,
-    );
+    expect(findHoveredGroundRune([small], { x: 120, y: 0 })).toBe(small);
+    expect(findHoveredGroundRune([small], { x: 120.001, y: 0 })).toBe(null);
 
     const big = runeDrop('ricochet', 100, 0, 35);
-    expect(findHoveredGroundRune([big], { x: 135, y: 0 }, player, 200)).toBe(big);
-    expect(findHoveredGroundRune([big], { x: 135.001, y: 0 }, player, 200)).toBe(
-      null,
-    );
+    expect(findHoveredGroundRune([big], { x: 135, y: 0 })).toBe(big);
+    expect(findHoveredGroundRune([big], { x: 135.001, y: 0 })).toBe(null);
   });
 
   it('ignores non-rune kinds and empty runeId', () => {
-    const player = { x: 0, y: 0 };
     const spark = runeDrop('ricochet', 10, 0, 8, 'spark');
     const stone = runeDrop('ricochet', 10, 0, 8, 'stone');
     const empty = runeDrop('', 10, 0, 8, 'rune');
-    expect(
-      findHoveredGroundRune([spark, stone, empty], { x: 10, y: 0 }, player, 96),
-    ).toBe(null);
+    expect(findHoveredGroundRune([spark, stone, empty], { x: 10, y: 0 })).toBe(
+      null,
+    );
   });
 
-  it('selects nearest pointer among in-range runes even if another is nearer player', () => {
-    const player = { x: 0, y: 0 };
-    const nearPlayer = runeDrop('a', 10, 0, 8);
-    const nearPointer = runeDrop('b', 80, 0, 8);
+  it('selects the rune nearest to the pointer and never filters by a swap range', () => {
+    const nearPointer = runeDrop('a', 500, 0, 8);
+    const farther = runeDrop('b', 510, 0, 30);
     expect(
-      findHoveredGroundRune(
-        [nearPlayer, nearPointer],
-        { x: 80, y: 0 },
-        player,
-        96,
-      ),
+      findHoveredGroundRune([farther, nearPointer], { x: 500, y: 0 }),
     ).toBe(nearPointer);
-  });
-
-  it('ignores out-of-range rune even when it is closer to pointer', () => {
-    const player = { x: 0, y: 0 };
-    const outOfRange = runeDrop('a', 200, 0, 30); // 200 from player > 96
-    const inRange = runeDrop('b', 90, 0, 8); // 90 from player <= 96; pointer dist 10
     expect(
-      findHoveredGroundRune(
-        [outOfRange, inRange],
-        { x: 200, y: 0 },
-        player,
-        96,
-      ),
-    ).toBe(null);
+      findHoveredGroundRune([farther, nearPointer], { x: 510, y: 0 }),
+    ).toBe(farther);
 
-    expect(
-      findHoveredGroundRune(
-        [outOfRange, inRange],
-        { x: 190, y: 0 },
-        player,
-        96,
-      ),
-    ).toBe(null);
-
-    // pointer near inRange selects it while outOfRange is still ignored
-    expect(
-      findHoveredGroundRune(
-        [outOfRange, inRange],
-        { x: 92, y: 0 },
-        player,
-        96,
-      ),
-    ).toBe(inRange);
+    // A rune far from the origin still hovers when the pointer is on it.
+    const far = runeDrop('c', 4000, 0, 8);
+    expect(findHoveredGroundRune([far], { x: 4000, y: 0 })).toBe(far);
   });
 });
 

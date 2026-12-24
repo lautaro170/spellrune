@@ -33,8 +33,8 @@ export interface InputFrame {
   /** World-space cursor target used for aiming. */
   readonly aimX: number;
   readonly aimY: number;
-  /** Present only on the frame where a 1-4 swap key was pressed. */
-  readonly swapSlot: RuneSlotIndex | null;
+  /** Present only on the frame where a 1-4 rune-drop key was pressed. */
+  readonly slotKey: RuneSlotIndex | null;
 }
 
 export const CLIENT_MESSAGES = {
@@ -241,10 +241,10 @@ export function isValidInputFrame(value: unknown): value is InputFrame {
     isFiniteNumber(frame.moveY) &&
     isFiniteNumber(frame.aimX) &&
     isFiniteNumber(frame.aimY) &&
-    (frame.swapSlot === null ||
-      (Number.isInteger(frame.swapSlot) &&
-        (frame.swapSlot as number) >= 0 &&
-        (frame.swapSlot as number) <= 3))
+    (frame.slotKey === null ||
+      (Number.isInteger(frame.slotKey) &&
+        (frame.slotKey as number) >= 0 &&
+        (frame.slotKey as number) <= 3))
   );
 }
 

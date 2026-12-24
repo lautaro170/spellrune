@@ -24,7 +24,7 @@ function input(seq: number, overrides: Partial<InputFrame> = {}): InputFrame {
     moveY: 0,
     aimX: 0,
     aimY: 0,
-    swapSlot: null,
+    slotKey: null,
     ...overrides,
   };
 }

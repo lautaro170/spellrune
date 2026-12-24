@@ -72,20 +72,11 @@ export function formatCooldownRemaining(remainingSec: number): string {
 export function findHoveredGroundRune(
   drops: readonly HoverableDrop[],
   pointerWorld: Point,
-  player: Point | null,
-  swapRange: number,
 ): HoverableDrop | null {
-  if (player === null) {
-    return null;
-  }
   let best: HoverableDrop | null = null;
   let bestPointerDistance = Number.POSITIVE_INFINITY;
   for (const drop of drops) {
     if (drop.kind !== 'rune' || drop.runeId.length === 0) {
-      continue;
-    }
-    const playerDistance = Math.hypot(drop.x - player.x, drop.y - player.y);
-    if (playerDistance > swapRange) {
       continue;
     }
     const pointerDistance = Math.hypot(
