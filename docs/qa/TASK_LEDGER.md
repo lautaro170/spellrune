@@ -48,6 +48,7 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-018 | done | High | Room lifecycle/netcode + lobby UI | Lobby owner (creator, transfers on disconnect), owner-only in-lobby mode/teamCount settings, owner Start Game button with 5 s countdown; remove auto-start/min-player rules; Home create defaults to FFA | orchestrator | Committed `0006f3a`. Verified 2026-12-24: `npm test` 73 files/748 tests, lint, typecheck, build PASS; verifier 100 targeted tests across `tests/feat018-020-verifier.test.ts` + updated bug010/feat016/feat017 verifier files PASS; reviewer no blocking findings (solo-owner reconnect nuance clarified in ADR/RULES); live port 2571 `smoke:m4` exit 0, `feat-001/002/003/feat008` ok, `bug008-baseline` arena/test exit 0, new `scripts/qa/feat018-online.mjs` ok (3 clients: seatKey privacy, owner-only options/start, team select A/B→0 C→1 with team 2 empty, ownership transfer, start stays playing). Residual: README permission-blocked, manual browser check. |
 | FEAT-019 | done | High | Client lobby + room teams | Squads lobby 2–5 colour-coded team boxes with nametags and per-box Join button; manual team selection (`select-team`) in waiting/countdown; no team size cap, empty teams allowed; join auto-balance unchanged | orchestrator | Committed `0006f3a`. Verified 2026-12-24: same full gate + verifier/client tests; `select-team` server/roster/UI wired; live probe moved A/B to team 0 and C to team 1 leaving team 2 empty (start stays playing with 2 live teams). Residuals: manual browser visual check of team boxes/colours; single-occupied-team Squads start immediately ends as `last-team` per RULES §8.3 (existing win condition; two-live-team start validated live). |
 | FEAT-020 | done | Medium | Sim stone drops + client HUD | Drop Philosopher's Stone pieces button (`drop-stone`) for teammates to consolidate; drops all carried pieces with self-pickup guard, cancels Ascension, win condition unchanged | orchestrator | Committed `0006f3a`. Verified 2026-12-24: same full gate; verifier independent World/room/HUD/guard/ascension/not-a-cast tests PASS; reviewer no blocking findings on `World.dropCarriedStonesVoluntary`; live probe sends `drop-stone` no-op safely. Residual: manual browser click/visibility check. |
+| FEAT-021 | verified | Medium | Deployment config / client net URL / docs | Configure Cloudflare Pages static client deployment and verify WebSocket URL env override | orchestrator | Client already reads `import.meta.env.VITE_SERVER_URL` (`main.ts:96`) via `resolveServerUrl`; added `_redirects`, `.node-version` (`22.12.0`), `.env.example`, README Pages runbook, `ImportMetaEnv` typing. Verifier PASS: 73 files/748 tests, lint/typecheck/build, env build embeds `wss://example.test` (gone on clean rebuild), `dist/_redirects` present, preview `/`, `/test`, `/join/ABC123` 200. Committing. |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 
@@ -957,3 +958,43 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
   - [x] Client button markup/helper/wiring tests (`shouldShowDropStoneButton`; `ui/hud.test.ts`; verifier source contracts); hidden when not carrying/not spawned/dead/test; input isolation via `.hud--left`.
   - [x] Independent verifier PASS; reviewer no blocking findings on World drop path; full gate; live probe sends `drop-stone` no-op safely; manual browser click/visibility check residual.
 - **Handoffs (2026-12-24):** `World.dropCarriedStonesVoluntary`, `ArenaRoom.handleDropStone`, client Drop Stone button/helper; verifier tests; residual manual browser check.
+
+## FEAT-021 — Configure Cloudflare Pages client deployment and verify WebSocket URL env override
+
+- **Status:** verified
+- **Spec:** user request 2026-12-24; `README.md`; `packages/client/src/net/serverUrl.ts`; `.gitignore`
+- **Primary subsystem:** `packages/client/public/_redirects`, `.node-version`, `packages/client/.env.example`, `README.md`
+- **Reported:** 2026-12-24 by user ("I need to configure this project to deploy on cloudflare pages... Make sure the client reads your WebSocket URL from an environment variable")
+
+**Findings (orchestrator intake)**
+
+- `packages/client/src/main.ts:96` already reads `import.meta.env.VITE_SERVER_URL` and passes it to `resolveServerUrl`; an explicit value wins over the derived `ws(s)://<location.hostname>:2567` fallback. No production server address is hardcoded in source. Canonical env var is `VITE_SERVER_URL` — keep it; do not add a second `VITE_WS_URL` alias.
+- No Cloudflare Pages config exists yet: no SPA fallback (`_redirects`), no Node version pin, no `.env.example`, no README deployment section.
+- Cloudflare Pages is static hosting only; the Colyseus server must be hosted separately and reachable over `wss://` (Pages serves HTTPS, so browsers block mixed-content `ws://`).
+
+**Requested behavior**
+
+- Configure the Vite client for static deployment on Cloudflare Pages while `VITE_SERVER_URL` (Vite build-time env) supplies the WebSocket server URL.
+
+**Acceptance criteria**
+
+- [x] `VITE_SERVER_URL` stays the single override env var; existing `resolveServerUrl` behavior/tests unchanged (`serverUrl.test.ts` green). No production URL hardcoded in source.
+- [x] `packages/client/public/_redirects` contains `/* /index.html 200` and is copied to `packages/client/dist/_redirects` so deep links `/test` and `/join/<CODE>` serve the SPA.
+- [x] `.node-version` at repo root pins `22.12.0` (matches `engines.node >=22.12.0`).
+- [x] `packages/client/.env.example` documents `VITE_SERVER_URL` (local default `ws://localhost:2567`; production example `wss://<server-host>`), not gitignored (`.gitignore` keeps `!.env.example`).
+- [x] `README.md` adds a Cloudflare Pages section: static client only + separate WSS Colyseus server; Pages settings (root `/`, build command that builds shared + client, output directory `packages/client/dist`, Node 22 via `.node-version`/`NODE_VERSION`); set `VITE_SERVER_URL=wss://<server-host>` for Production and Preview; env is baked at build time so changes need a redeploy; SPA routes `/test` and `/join/<CODE>` work; mixed-content warning.
+- [x] Production build with `VITE_SERVER_URL=wss://example.test npm run build` embeds `wss://example.test` in `packages/client/dist` assets (verifier checks); build without env still compiles.
+- [x] `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` pass; verifier PASS; working tree contains only expected files.
+
+**Not in scope**
+
+Hosting/provisioning the Colyseus server (e.g. Cloudflare Workers/Durable Objects, Fly.io, Render), renaming `VITE_SERVER_URL`, changing `resolveServerUrl` runtime fallback or game rules, adding deploy automation/wrangler dependency or CI workflow, changing client behavior.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | orchestrator | Intake + triage | Client env wiring verified (`main.ts:96`, `serverUrl.ts`); no Pages config present. Brief dispatched to implementer | This ticket |
+| 2026-12-24 | implementer | Cloudflare Pages config + README + env typing | DONE (hit step limit before checks; orchestrator inspected diff): `packages/client/public/_redirects`, `.node-version`, `packages/client/.env.example`, README `## Cloudflare Pages`, `ImportMetaEnv.VITE_SERVER_URL`; no runtime/test/server changes | Diff |
+| 2026-12-24 | verifier | Independent verification | PASS: `npm test` 73 files/748 tests, lint/typecheck/build PASS; `dist/_redirects` identity with public; env build embeds `wss://example.test` in `index-*.js`, clean rebuild removes it; preview `/test` and `/join/ABC123` 200 with SPA HTML; `.env.example` not gitignored; `.node-version` exact; README accurate; expected file set only. Residual: actual Cloudflare Pages deploy/live WSS host is external; pre-existing `npm run deploy` process (PID 2444) left untouched | Verifier report |
+| 2026-12-24 | orchestrator | Release gate | PASS: 73 files/748 tests, lint, typecheck, build; diff scope checked (5 changed/new files + ledger); no online smoke needed (config/docs/env typing only) | This ticket |
