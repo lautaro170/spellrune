@@ -744,6 +744,12 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
   - [ ] Independent verifier PASS; reviewer on shared-core change; full gate + online smoke (protocol/schema/client change); manual browser check residual.
 - **Not in scope:** GUI drag/drop, rune transfer UI, changes to death drop selection, new tuning timers.
 
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | orchestrator | Owner rulings recorded; ADR-005 + RULES/TUNING/ledger docs | DONE: docs committed `197cadf`; full gate (docs-only) 57 files/492 tests, lint, typecheck, build PASS | `docs/adr/ADR-005-multiplayer-experience.md` |
+
 ## FEAT-016 — Home screen, private rooms (create/join by code), remove spectators, join-in-progress
 
 - **Status:** ready; brief pending.
@@ -764,6 +770,12 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
   - [ ] Independent verifier PASS; reviewer (high-risk netcode/lifecycle); full gate + online smoke updates; manual browser check residual.
 - **Not in scope:** public rooms, host/admin controls, matchmaking, rate limiting, manual team selection, spectator/replay.
 
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | orchestrator | Owner rulings recorded; ADR-005 + RULES/TUNING/ledger docs | DONE: docs committed `197cadf`; full gate (docs-only) 57 files/492 tests, lint, typecheck, build PASS | `docs/adr/ADR-005-multiplayer-experience.md` |
+
 ## FEAT-017 — Squads mode: 2–5 teams at creation, ally minimap, no friendly damage, team win
 
 - **Status:** ready; brief pending.
@@ -782,3 +794,9 @@ Notes: Star Dust ring formation and 6 shards unchanged (owner's minimum is 20/sh
   - [ ] Client tests: ally minimap rendering, team colours, result team display, lobby team UI; online harness/Playwright flow with two teams.
   - [ ] Independent verifier PASS; reviewer (high-risk shared core); full gate + online smoke; manual browser check residual.
 - **Not in scope:** team chat/pings, manual team picking, team-owned Stone pools, friendly-fire toggles, voice.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-23 | orchestrator | Owner rulings recorded; ADR-005 + RULES/TUNING/ledger docs | DONE: docs committed `197cadf`; full gate (docs-only) 57 files/492 tests, lint, typecheck, build PASS | `docs/adr/ADR-005-multiplayer-experience.md` |
