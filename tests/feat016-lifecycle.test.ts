@@ -102,16 +102,16 @@ function joinSeated(room: ArenaRoom, client: FakeClient, username: string): void
   room.onJoin(asClient(client), { username });
 }
 
-function groundRuneDrops(world: World): GroundDropSim[] {
-  return [...world.drops.values()].filter((drop) => drop.kind === 'rune');
+function groundRuneDrops(drops: readonly GroundDropSim[]): GroundDropSim[] {
+  return drops.filter((drop) => drop.kind === 'rune');
 }
 
-function splitEquippedRunes(
-  world: World,
+function splitEquippedRunesFrom(
+  drops: readonly GroundDropSim[],
   runeA: RuneId,
   runeB: RuneId,
 ): { dropped: RuneId; remaining: RuneId } {
-  const runeDrops = groundRuneDrops(world);
+  const runeDrops = groundRuneDrops(drops);
   expect(runeDrops).toHaveLength(1);
   const droppedRuneId = runeDrops[0]?.runeId ?? null;
   if (droppedRuneId === null) {
@@ -120,6 +120,14 @@ function splitEquippedRunes(
   expect([runeA, runeB]).toContain(droppedRuneId);
   const remaining = droppedRuneId === runeA ? runeB : runeA;
   return { dropped: droppedRuneId, remaining };
+}
+
+function splitEquippedRunes(
+  world: World,
+  runeA: RuneId,
+  runeB: RuneId,
+): { dropped: RuneId; remaining: RuneId } {
+  return splitEquippedRunesFrom([...world.drops.values()], runeA, runeB);
 }
 
 afterEach(() => {
@@ -135,7 +143,7 @@ afterEach(() => {
 });
 
 describe('FEAT-016 rematch reset to lobby (BUG-002)', () => {
-  it('keeps connected seats with fresh views and drops reserved seats', async () => {
+  it('keeps connected seats with their existing views and drops reserved seats', async () => {
     const room = await createRoom();
     const internals = internalsOf(room);
     const clientA = fakeClient('A');
@@ -169,7 +177,7 @@ describe('FEAT-016 rematch reset to lobby (BUG-002)', () => {
 
     internals.resetToLobby();
 
-    // Kept: connected seat A with a fresh view shared by client and seat.
+    // Kept: connected seat A keeps its view, still shared by client and seat.
     expect(internals.seats.has('A')).toBe(true);
     expect(internals.seatOrder).toEqual(['A']);
     expect(Array.from(internals.state.seats.keys())).toEqual([seatKeyA]);
@@ -178,7 +186,7 @@ describe('FEAT-016 rematch reset to lobby (BUG-002)', () => {
     expect(seatA.playerId).toBeNull();
     expect(seatA.dropped).toBe(false);
     expect(seatA.view).toBeInstanceOf(StateView);
-    expect(seatA.view).not.toBe(oldViewA);
+    expect(seatA.view).toBe(oldViewA);
     expect(clientA.view).toBe(seatA.view);
 
     // Removed: reserved seat B is gone from every seat source, view disposed.
@@ -234,6 +242,15 @@ describe('FEAT-016 drop vs leave (BUG-003)', () => {
 
     const allowSpy = vi.fn(() => deferred<Client>().promise);
     internals.allowReconnection = allowSpy;
+    // The leave ends this 2-player match synchronously, so the match-end
+    // cleanup clears world.drops before we can inspect it; capture the
+    // death-pipeline drops at the moment cleanup runs.
+    const capturedDrops: GroundDropSim[] = [];
+    const originalClear = world.clearTransientEntities.bind(world);
+    vi.spyOn(world, 'clearTransientEntities').mockImplementation(() => {
+      capturedDrops.push(...world.drops.values());
+      originalClear();
+    });
 
     room.onLeave(asClient(clientA));
 
@@ -245,10 +262,12 @@ describe('FEAT-016 drop vs leave (BUG-003)', () => {
     expect(internals.state.players.has(String(playerAId))).toBe(false);
     expect(world.players.has(playerAId)).toBe(false);
     expect(internals.state.connectedPlayers).toBe(1);
+    // Match-end cleanup removes every ground drop from the world.
+    expect(world.drops.size).toBe(0);
 
     // One rune dropped by the death pipeline, the other returned on elimination.
-    const { dropped, remaining } = splitEquippedRunes(
-      world,
+    const { dropped, remaining } = splitEquippedRunesFrom(
+      capturedDrops,
       'long-dash',
       'ricochet',
     );

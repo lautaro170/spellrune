@@ -50,6 +50,94 @@ Rules: reproduce before fixing; one writer per shared file; regression test for 
 | FEAT-020 | done | Medium | Sim stone drops + client HUD | Drop Philosopher's Stone pieces button (`drop-stone`) for teammates to consolidate; drops all carried pieces with self-pickup guard, cancels Ascension, win condition unchanged | orchestrator | Committed `0006f3a`. Verified 2026-12-24: same full gate; verifier independent World/room/HUD/guard/ascension/not-a-cast tests PASS; reviewer no blocking findings on `World.dropCarriedStonesVoluntary`; live probe sends `drop-stone` no-op safely. Residual: manual browser click/visibility check. |
 | FEAT-021 | done | Medium | Deployment config / client net URL / docs | Configure Cloudflare Pages static client deployment and verify WebSocket URL env override | orchestrator | Committed `ade0c2b`. Client already reads `import.meta.env.VITE_SERVER_URL` (`main.ts:96`) via `resolveServerUrl`; added `_redirects`, `.node-version` (`22.12.0`), `.env.example`, README Pages runbook, `ImportMetaEnv` typing. Verifier PASS: 73 files/748 tests, lint/typecheck/build, env build embeds `wss://example.test` (gone on clean rebuild), `dist/_redirects` present, preview `/`, `/test`, `/join/ABC123` 200. Residual: actual Pages deploy + live WSS server host external. |
 | BUG-011 | done | High | Cloudflare deployment config | Cloudflare Workers deploy fails: `_redirects` `/* /index.html 200` rejected as infinite loop (error 100324) | orchestrator | Committed `52008ee`. Removed `packages/client/public/_redirects`; `wrangler.jsonc` `assets.not_found_handling: "single-page-application"`; `.node-version` 22.15.1; README Workers Static Assets runbook. Verifier PASS: 73 files/748 tests, lint/typecheck/build, dist has no `_redirects`, `wrangler deploy --dry-run` exit 0 (24 assets, no 100324). Residual: actual deploy external. |
+| BUG-012 | verified | Medium | Room/match lifecycle + schema projection + client render | Leftover in-flight objects (projectiles, trail, fields, runes/drops, walls, etc.) stay rendered as static objects after a round ends and across consecutive matches in the same room | orchestrator | Reported 2026-12-24 by user (`next-changes.txt`). REPRODUCED: `tests/bug012-verifier.test.ts` 2/2 failing on baseline. Fix: per-view schema removal for all 13 schema maps in `clearEntitySchemas`, keep existing views in `resetToLobby`, `World.clearTransientEntities()` called from `finishMatch` (all transient sim types + archon warning/pings; `unsealedSanctums` retained), client interpolation clear on `playing/overtime→ended` and `ended→waiting`; two FEAT-016 view-swap expectations + two BUG-003 drop-capture tests updated. Reviewer APPROVE_WITH_NOTES dispositioned (H1 same-interval `resetToLobby→startMatch` test passes on `.clear()` variant; H2 internal-only runePool ghost state + stones no longer flip sealed; M1 archon warning cleared; M3 covered by `tests/bug012-hardening.test.ts`). Verifier PASS after final fix: 12 targeted files/175 tests + `tests/bug012-hardening.test.ts` 2 tests, `npm test` 75 files/752 tests, lint/typecheck/build, online `smoke:m4` exit 0 (`aoiHidClientB: true`). Committing. |
+| FEAT-022 | verified | Low | Client UI + docs | Remove game name from map HUD; rename game to "Spellrune" on home screen, `<title>`/meta, README, and server log | orchestrator | Committed `ae2dfd0`. Implementer: 4 files (`index.html`, `style.css`, `README.md`, `server/src/index.ts`). Verifier PASS: HUD contains only `#status`, home `<h1>Spellrune</h1>`, title/meta/README/server log renamed, 0 `Philosopher's Stone Arena`/`Spellrune arena` matches in those files, in-game "Philosopher's Stone" terminology preserved; `npm test` 75 files/752 tests, lint/typecheck/build, online `smoke:m4` exit 0. Residual: manual browser visual check of status pill alignment. |
+
+## BUG-012 — Leftover in-flight objects stay rendered after match end and across consecutive matches
+
+- **Status:** verified
+- **Severity:** Medium
+- **Primary subsystem:** `packages/server/src/room/ArenaRoom.ts` (`clearEntitySchemas`, `finishMatch`, `resetToLobby`, `startMatch`, schema view projection)
+- **Secondary subsystem:** `packages/client/src/net/state.ts` (`InterpolationBuffer`, snapshot sampling) + `packages/client/src/main.ts` / `render/scene.ts` (stale visuals)
+- **Reported:** 2026-12-24 by user (also `next-changes.txt` line 23)
+
+**Symptom**
+
+When a room is reused for consecutive games, in-flight objects present at the end of a match are not removed. Clients keep rendering shots (projectiles), arcane trails, AoE fields/blasts, ground runes/drops, walls, etc. as frozen static objects without effects, including into the next match. During the `ended` result hold the frozen world entities are still synced/rendered.
+
+**Expected behavior**
+
+Per `docs/RULES.md` §1 (match phases) and §8.1 (`After end`: gameplay freezes, result held 20 s, then rematch resets to `waiting`: pool and map state recreated) and §4.11 (`Runic Wall` removed on match end), all transient world objects (projectiles, mob projectiles, hooks, fuses, walls, ground drops, puddles, cinder fields/blasts, stomp pulses) must disappear once a round finishes and must never carry over into a subsequent match in the same room. Client render state must not retain stale entities from previous rounds.
+
+**Suspected root cause (to confirm with reproduction)**
+
+1. `ArenaRoom.clearEntitySchemas()` calls `.clear()` on every entity `MapSchema` without removing each schema from every seat's `StateView` first (unlike `syncMap` / `removeSeat`, which call `removeSchemaFromAllViews`). In Colyseus schema v5, filtered-map `clear()` and/or view swap can leave the client without DELETE ops.
+2. `resetToLobby()` clears schemas and then replaces each client's `view` with a fresh `StateView` before the next patch broadcast, discarding pending per-view deletions.
+3. `finishMatch()` sets `roomPhase = 'ended'` and freezes the world; transient entities remain in the world/state (and client) during the 20 s result hold.
+4. Client `InterpolationBuffer` keeps old snapshots and `main.ts` does not clear interpolation/predictor on `ended`/`waiting` transition.
+
+**Acceptance criteria**
+
+- [x] Failing regression test exists on the current build (verifier, `tests/bug012-verifier.test.ts`) proving a real per-client StateView patch stream still contains old entities after match end/reset (and/or client visuals remain) before the fix.
+- [x] After `finishMatch`/match end, transient world objects are cleared from the server world/synced state and are deleted from every client's view (projectiles, mobProjectiles, hooks, fuses, walls, drops, puddles, cinderFields, cinderBlasts, stompPulses).
+- [x] `resetToLobby` + next `startMatch` leaves no stale client entities; views remain consistent for connected seats; no regression to join/drop/reconnect/rematch behavior.
+- [x] Client clears interpolation/prediction/render state on round end / return to lobby so no frozen objects render during `ended` or the next match.
+- [x] Targeted + full test suite, lint, typecheck, build pass; reviewer approves server room/client diff; committed through release gate.
+
+**Not in scope**
+
+Changing gameplay rules, match result hold duration, rematch seat semantics, balance/tuning, or unrelated HUD/lobby behavior.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | orchestrator | Triage + root-cause hypotheses | reproducing; brief dispatched to verifier | This ticket |
+| 2026-12-24 | verifier | Reproduction test `tests/bug012-verifier.test.ts` | REPRODUCED: 2/2 fail on current build; decoded client `projectiles` size 1 after `finishMatch`+`syncState` and size 1 after `resetToLobby`+`syncState` (expected 0); drops/walls assertions not reached. Confirms missing per-view DELETEs + view swap + unpruned ended world | `npx vitest run tests/bug012-verifier.test.ts` |
+| 2026-12-24 | orchestrator | Fix brief to implementer | in-progress; scope: `ArenaRoom.ts`, `World.ts`, `main.ts`/`state.ts`, plus the two FEAT-016 tests that assert the old view-replacement detail | This ticket |
+| 2026-12-24 | implementer | Implement BUG-012 fix | DONE: `ArenaRoom.clearEntitySchemas` removes every schema from all views before clearing; `resetToLobby` keeps existing views; `finishMatch` calls new `World.clearTransientEntities()`; client clears interpolation on round-end/lobby transitions; updated two FEAT-016 view expectations and two BUG-003 drop-capture tests for match-end cleanup. `tests/bug012-verifier.test.ts` 2/2 PASS; `npm test` 74 files/750 tests, lint/typecheck/build PASS; no commit | `ArenaRoom.ts`, `World.ts`, `main.ts`, `tests/feat016-lifecycle.test.ts`, `tests/feat016-verifier.test.ts` |
+| 2026-12-24 | orchestrator | Post-fix verification dispatch | verifying; independent verifier + reviewer launched | This ticket |
+| 2026-12-24 | verifier | Independent post-fix verification | PASS: `tests/bug012-verifier.test.ts` 2/2 unmodified, 11 related files/173 tests, full 74 files/750 tests, lint/typecheck/build; residual gaps: all transient types + same-interval race not yet covered | Verifier report |
+| 2026-12-24 | reviewer | High-risk diff review | APPROVE_WITH_NOTES: H1 `.clear()` after per-view DELETE with same-patch `resetToLobby→startMatch`; H2 runePool ghost state + stone flip via `unsealedSanctums`; M1 `pve.archonWarned`/pings persisted into ended; M3 thin coverage; L1/L2 client/transition notes | Reviewer report |
+| 2026-12-24 | implementer | Reviewer-note hardening | DONE: removed `unsealedSanctums.clear()`; added `tests/bug012-hardening.test.ts` (all 11 transient types + ghostCasts in decoded A/B + server maps; same-interval `resetToLobby→startMatch` race passes on `.clear()` variant; later removed duplicate/missing `playerSchemas.clear()` typo observed by verifier); `npm test` 75 files/752 tests, lint/typecheck/build PASS | `World.ts`, `tests/bug012-hardening.test.ts`, `ArenaRoom.ts` |
+| 2026-12-24 | implementer | Reviewer M1 cleanup | DONE: `clearTransientEntities()` resets `pve.archonWarned` and `pings` (ended banner cannot retain "ARCHON INCOMING"); hardening test asserts state+wire `archonWarning === false`, `pings.length === 0`, `unsealedSanctums` retained | `World.ts`, `tests/bug012-hardening.test.ts` |
+| 2026-12-24 | implementer | Fix `playerSchemas.clear()` regression | DONE: restored `playerSchemas.clear()` first in `clearEntitySchemas()` and removed duplicate `allySchemas.clear()`; 13 internal + 13 state maps each cleared once; hardening test asserts `playerSchemas`/`allySchemas`/`mobProjectileSchemas` empty after reset; targeted 4/4, full 75/752, lint/typecheck/build PASS | `ArenaRoom.ts`, `tests/bug012-hardening.test.ts` |
+| 2026-12-24 | verifier | Final independent verification + re-check | PASS: BUG-012 both tickets PASS; 12 targeted files/175 tests; full 75 files/752 tests; lint/typecheck/build; re-check after `playerSchemas.clear()` fix: 2 files/4 tests + full 75/752 + lint/typecheck/build; `tests/bug012-verifier.test.ts` untouched | Verifier reports |
+| 2026-12-24 | orchestrator | Release gate | PASS: full gate + online `smoke:m4` with `ARENA_MIN_PLAYERS=2 ARENA_COUNTDOWN_SECONDS=0.5` exit 0 (`roomId` created, `phase: playing`, `aoiHidClientB: true`); diff scope checked; committing | This ticket |
+
+## FEAT-022 — Remove game name from map HUD and rename game to Spellrune
+
+- **Status:** verified
+- **Severity:** Low
+- **Primary subsystem:** `packages/client/index.html`, `packages/client/src/style.css` (only if needed for status alignment)
+- **Secondary subsystem:** `README.md`, `packages/server/src/index.ts` log line
+- **Reported:** 2026-12-24 by user
+
+**Requested behavior**
+
+1. Remove the game name from the in-match HUD (currently eyebrow `Spellrune` + heading `Philosopher's Stone Arena` in `.hud--top`); keep the connection/status pill.
+2. Rename the game to just `Spellrune`: home screen shows `Spellrune` (no `Philosopher's Stone Arena`), `<title>` and meta description use `Spellrune`, README title uses `Spellrune`, server startup log says `Spellrune`.
+3. No gameplay, layout, or input changes.
+
+**Acceptance criteria**
+
+- [x] `index.html` HUD top no longer shows any game-name heading/eyebrow; `#status` remains visible and right-aligned.
+- [x] Home screen heading is `Spellrune`; no `Philosopher's Stone Arena` remains in `index.html`.
+- [x] `<title>`/meta description, `README.md` title, and server startup log renamed to `Spellrune`.
+- [x] `npm test`, lint, typecheck, build pass; verifier inspects rendered HTML/static strings and screenshot-free layout check; residual manual browser check noted.
+
+**Not in scope**
+
+Package names, design docs (`plan.md`/`Architecture.md`/`Description.md`), in-game terminology "Philosopher's Stone" item/rune names, rules/tuning changes.
+
+**Handoffs**
+
+| Date | Worker | Scope | Outcome | Evidence |
+| :--- | :--- | :--- | :--- | :--- |
+| 2026-12-24 | orchestrator | Triage + brief | in-progress; dispatched to implementer | This ticket |
+| 2026-12-24 | implementer | Rename HUD/home/title/meta/README/server log | DONE: 4 files changed; `npm test` 73 files/748 tests, lint/typecheck/build PASS; targeted verifier tests 129 PASS; no commit | `index.html`, `style.css`, `README.md`, `server/src/index.ts` |
+| 2026-12-24 | verifier | Independent verification | PASS: `.hud--top` only `#status`; `.hud--top .status { margin-left: auto; }`; home `<h1>Spellrune</h1>`; title/meta/README/server log renamed; grep 0 `Philosopher's Stone Arena`/`Spellrune arena` in touched files; in-game "Philosopher's Stone" terminology preserved; full 75 files/752 tests + lint/typecheck/build PASS. Residual: manual browser visual check | Verifier report |
+| 2026-12-24 | orchestrator | Release gate + commit | PASS: online `smoke:m4` exit 0; committed `ae2dfd0` (`feat(ui): rename game to Spellrune and remove HUD game name (FEAT-022)`) | Git commit |
 
 ## BUG-007 — Cross-system soak test exceeds default 5 s timeout under full parallel Vitest load
 

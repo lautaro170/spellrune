@@ -130,8 +130,15 @@ function seatOf(internals: RoomInternals, sessionId: string): SeatInternals {
   return seat;
 }
 
+function groundDropsFrom(
+  drops: readonly GroundDropSim[],
+  kind: 'rune' | 'stone',
+): GroundDropSim[] {
+  return drops.filter((drop) => drop.kind === kind);
+}
+
 function groundDrops(world: World, kind: 'rune' | 'stone'): GroundDropSim[] {
-  return [...world.drops.values()].filter((drop) => drop.kind === kind);
+  return groundDropsFrom([...world.drops.values()], kind);
 }
 
 function inMatchPhase(internals: RoomInternals): boolean {
@@ -630,7 +637,7 @@ describe('FEAT-016 verifier: lobby roster', () => {
 });
 
 describe('FEAT-016 verifier: rematch (BUG-002)', () => {
-  it('keeps connected seats in order with fresh views and drops reserved seats', async () => {
+  it('keeps connected seats in order with their existing views and drops reserved seats', async () => {
     const room = await createRoom();
     const internals = internalsOf(room);
     const clientA = fakeClient('rm-A');
@@ -683,7 +690,7 @@ describe('FEAT-016 verifier: rematch (BUG-002)', () => {
     expect(seatA.dropped).toBe(false);
     expect(seatC.dropped).toBe(false);
     expect(seatA.view).toBeInstanceOf(StateView);
-    expect(seatA.view).not.toBe(oldViewA);
+    expect(seatA.view).toBe(oldViewA);
     expect(clientA.view).toBe(seatA.view);
     expect(clientC.view).toBe(seatC.view);
     expect(disposeSpyB).toHaveBeenCalledTimes(1);
@@ -787,6 +794,15 @@ describe('FEAT-016 verifier: leave vs drop (BUG-003)', () => {
 
     const allowSpy = vi.fn(() => deferred().promise);
     internals.allowReconnection = allowSpy;
+    // The leave ends this 2-player match synchronously, so the match-end
+    // cleanup clears world.drops before we can inspect it; capture the
+    // death-pipeline drops at the moment cleanup runs.
+    const capturedDrops: GroundDropSim[] = [];
+    const originalClear = world.clearTransientEntities.bind(world);
+    vi.spyOn(world, 'clearTransientEntities').mockImplementation(() => {
+      capturedDrops.push(...world.drops.values());
+      originalClear();
+    });
 
     room.onLeave(asClient(clientA));
 
@@ -802,8 +818,10 @@ describe('FEAT-016 verifier: leave vs drop (BUG-003)', () => {
     expect(world.players.has(playerIdA)).toBe(false);
     expect(world.ascension).toBeNull();
     assertRosterMatchesSeats(internals);
+    // Match-end cleanup removes every ground drop from the world.
+    expect(world.drops.size).toBe(0);
 
-    const runeDrops = groundDrops(world, 'rune');
+    const runeDrops = groundDropsFrom(capturedDrops, 'rune');
     expect(runeDrops).toHaveLength(1);
     const droppedRune = runeDrops[0]?.runeId;
     const remainingRune = droppedRune === 'long-dash' ? 'ricochet' : 'long-dash';
@@ -813,7 +831,7 @@ describe('FEAT-016 verifier: leave vs drop (BUG-003)', () => {
     );
     expect(world.runePool.locationOf(remainingRune)).toEqual({ kind: 'available' });
 
-    const stoneDrops = groundDrops(world, 'stone');
+    const stoneDrops = groundDropsFrom(capturedDrops, 'stone');
     expect(stoneDrops).toHaveLength(1);
     expect(stoneDrops[0]?.stoneId).toBe(stoneId);
 

@@ -714,6 +714,35 @@ export class World {
   }
 
   /**
+   * Clears in-flight combat/PvE entities when a match ends (RULES §1/§8.1).
+   * Also resets the PvE archon warning (state + event ping) so the ended
+   * banner cannot retain an "ARCHON INCOMING" warning. `unsealedSanctums` is
+   * deliberately kept so ground Stones do not flip back to sealed during the
+   * result hold.
+   */
+  clearTransientEntities(): void {
+    const hadWalls = this.runicWalls.size > 0;
+    this.pve.archonWarned = false;
+    this.pings.length = 0;
+    this.projectiles.clear();
+    this.runicWalls.clear();
+    this.hooks.clear();
+    this.fuses.clear();
+    this.puddles.clear();
+    this.cinderFields.clear();
+    this.cinderBlasts.clear();
+    this.stompPulses.clear();
+    this.ghostCasts.length = 0;
+    this.drops.clear();
+    this.mobProjectiles.clear();
+    this.mobs.clear();
+    if (hadWalls) {
+      this.wallsVersion += 1;
+      this.dynamicCache = null;
+    }
+  }
+
+  /**
    * Ends the match once only one live side remains. A seat in its reconnect
    * window still counts as live. Squads is decided explicitly (`squadsMode`
    * from the room, or any player carrying a team id) so FFA 'last-connected'

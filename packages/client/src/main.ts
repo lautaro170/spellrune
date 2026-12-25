@@ -1321,6 +1321,7 @@ async function bootstrap(): Promise<void> {
 
   function handleState(state: ClientState): void {
     lastStateWallMs = performance.now();
+    const previousPhase = uiState.phase;
     uiState.phase = state.phase;
     uiState.connectedPlayers = state.connectedPlayers;
     uiState.countdownSecondsLeft = state.countdownSecondsLeft;
@@ -1355,6 +1356,14 @@ async function bootstrap(): Promise<void> {
       });
     });
     uiState.allies = allies;
+
+    if (
+      (state.phase === 'ended' &&
+        (previousPhase === 'playing' || previousPhase === 'overtime')) ||
+      (state.phase === 'waiting' && previousPhase === 'ended')
+    ) {
+      interpolation.clear();
+    }
 
     const local = findLocalPlayer(state, room.sessionId);
     if (local !== null) {

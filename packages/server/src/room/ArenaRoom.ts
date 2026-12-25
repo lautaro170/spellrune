@@ -952,11 +952,53 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
   }
 
   private finishMatch(): void {
+    if (this.world !== null) {
+      this.world.clearTransientEntities();
+    }
     this.roomPhase = 'ended';
     this.resultHoldRemaining = RESULT_HOLD_SEC;
   }
 
   private clearEntitySchemas(): void {
+    for (const schema of this.playerSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.projectileSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.mobSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.wallSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.dropSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.puddleSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.cinderFieldSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.cinderBlastSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.stompPulseSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.fuseSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.hookSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.mobProjectileSchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
+    for (const schema of this.allySchemas.values()) {
+      this.removeSchemaFromAllViews(schema);
+    }
     this.playerSchemas.clear();
     this.projectileSchemas.clear();
     this.mobSchemas.clear();
@@ -1009,15 +1051,6 @@ export class ArenaRoom extends Room<{ state: ArenaState }> {
       seat.dropped = false;
     }
     this.ensureOwner();
-    for (const client of this.clients) {
-      const seat = this.seats.get(client.sessionId);
-      if (seat === undefined) {
-        continue;
-      }
-      const fresh = new StateView();
-      client.view = fresh;
-      seat.view = fresh;
-    }
     this.syncState();
   }
 
